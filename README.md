@@ -1,4 +1,20 @@
-# Godot 2D Platformer Template
+# Đền Vọng Âm
+
+Bản chơi thử đi cảnh giải đố gồm một màn. Bạn điều khiển một người đàn ông sống sót qua các cầu đá và đền đổ giữa một thành cổ chìm trong sương hoàng hôn. Vượt các bệ đá, quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở cửa. Đèn hồi sinh giữ lại các manh mối đã thấy. Có thể đóng bảng câu đố để quay lại xem dấu khắc.
+
+Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
+
+| Hành động | Bàn phím | Cảm ứng |
+| --- | --- | --- |
+| Di chuyển | ← / → hoặc A / D | Trái / Phải |
+| Nhảy | Space | Nhảy |
+| Mở bảng câu đố khi đứng gần cửa | E | Tương tác |
+| Chọn ký hiệu theo nút trên bảng | 1 / 2 / 3 hoặc chuột | Chạm ký hiệu |
+| Đóng bảng để đi tiếp | Esc | Quay lại tìm dấu |
+
+Màn mới nằm trong `prototype/stage.tscn`. Toàn cảnh và chất liệu phong cảnh nằm trong `prototype/art/`, còn bộ hoạt ảnh nhân vật nằm trong `prototype/actor/`. Hai màn mẫu nằm trong `Template/Scenes/Levels/Demo_level/` và có thể chạy riêng bằng **F6** trong trình biên tập Godot. Phần mã điều khiển và điểm hồi sinh dựa trên mẫu Windy-Codes, ghi công theo giấy phép và nguồn tài nguyên ở phần dưới.
+
+## Godot 2D Platformer Template
 
 A simple and reusable **2D platformer template for Godot 4**, designed to give you a solid starting point for your next platformer game.
 
@@ -82,6 +98,8 @@ The demo levels use CC0 assets from:
 These assets are used for the example/demo content of the template.
 
 Please check the included asset credits and original licenses for the respective asset packs.
+
+The template includes the Doto font family under the SIL Open Font License 1.1. See `Template/Assets/Fonts/doto/OFL.txt`.
 
 ## 🛠️ Built With
 

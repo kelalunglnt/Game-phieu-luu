@@ -1,12 +1,13 @@
 extends Area2D
 
 
-@export var next_scene := preload("res://Template/Scenes/Levels/Debug/test_lvl_2.tscn")
+@export var next_scene: PackedScene
 
 
 func load_next_scene():
 
-    SceneTransitions.Scene_Change(next_scene)
+    if next_scene != null:
+        SceneTransitions.Scene_Change(next_scene)
 
 
 

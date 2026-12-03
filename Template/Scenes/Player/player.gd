@@ -72,7 +72,7 @@ func Grivity(delta):
 
 func coyote_timer():
 	# Left the ground this frame
-	if was_on_floor and !is_on_floor():
+	if was_on_floor and !is_on_floor() and velocity.y >= 0.0:
 		coyote = true
 		coyote_time.start()
 

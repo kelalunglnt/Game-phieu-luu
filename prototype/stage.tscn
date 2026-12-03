@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototype/stage.gd" id="1_stage"]
+[ext_resource type="PackedScene" path="res://Template/Scenes/Player/player.tscn" id="2_player"]
+[ext_resource type="Script" path="res://prototype/scenery.gd" id="3_scenery"]
+[ext_resource type="Script" path="res://prototype/interface.gd" id="4_interface"]
+[ext_resource type="SpriteFrames" path="res://prototype/actor/survivor_frames.tres" id="5_survivor"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_survivor"]
+size = Vector2(18, 30)
+
+[node name="EchoTemple" type="Node2D"]
+process_physics_priority = 10
+script = ExtResource("1_stage")
+
+[node name="Scenery" type="Node2D" parent="."]
+script = ExtResource("3_scenery")
+
+[node name="Terrain" type="Node2D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+position = Vector2(128, 326)
+Can_Double_Jump = false
+SPEED = 205.0
+JUMP_VELOCITY = -405.0
+
+[node name="AnimatedSprite2D" parent="Player" index="0"]
+texture_filter = 2
+position = Vector2(0, -28.3)
+scale = Vector2(0.325, 0.325)
+sprite_frames = ExtResource("5_survivor")
+
+[node name="CollisionShape2D" parent="Player" index="1"]
+position = Vector2(0, -16)
+shape = SubResource("RectangleShape2D_survivor")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(349, 253)
+zoom = Vector2(1.65, 1.65)
+position_smoothing_enabled = true
+position_smoothing_speed = 9.0
+
+[node name="Interface" type="CanvasLayer" parent="."]
+layer = 6
+script = ExtResource("4_interface")
+
+[editable path="Player"]
