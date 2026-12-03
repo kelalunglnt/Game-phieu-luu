@@ -6,6 +6,8 @@ signal restart_requested
 
 enum Modal { NONE, PUZZLE, COMPLETION, PAUSE }
 
+const GameText = preload("res://prototype/text_vi.gd")
+
 const TEXT := Color("#efe6d2")
 const MUTED := Color("#c6b99e")
 const AMBER := Color("#f3cd88")
@@ -109,15 +111,15 @@ func set_interact_hint(text: String) -> void:
 
 
 func set_progress(found: int) -> void:
-	_set_count("Dấu khắc", found)
+	_set_count(GameText.CLUE_COUNT_LABEL, found)
 
 
 func set_lantern_progress(lit: int) -> void:
-	_set_count("Đèn cổ", lit)
+	_set_count(GameText.LANTERN_COUNT_LABEL, lit)
 
 
 func _set_count(label: String, count: int) -> void:
-	_clue_count.text = "%s  %d / 3" % [label, clampi(count, 0, 3)]
+	_clue_count.text = GameText.COUNT_FORMAT % [label, clampi(count, 0, 3)]
 	_clue_count.add_theme_color_override("font_color", AMBER if count >= 3 else TEXT)
 
 
@@ -141,12 +143,9 @@ func open_puzzle(solution: Array[String], choices: Array[String]) -> void:
 	_attempt.clear()
 	_slots.clear()
 	_open_modal(Modal.PUZZLE)
-	_modal_body.add_child(_label("Cánh cửa ký hiệu", 31, TEXT, true))
+	_modal_body.add_child(_label(GameText.PUZZLE_TITLE, 31, TEXT, true))
 
-	var instructions := _label(
-		"Chọn ba dấu khắc theo thứ tự gặp trên đường.",
-		18, MUTED, true
-	)
+	var instructions := _label(GameText.PUZZLE_INSTRUCTIONS, 18, MUTED, true)
 	_modal_body.add_child(instructions)
 
 	var sequence := HBoxContainer.new()
@@ -166,15 +165,15 @@ func open_puzzle(solution: Array[String], choices: Array[String]) -> void:
 	options.add_theme_constant_override("separation", 9)
 	_modal_body.add_child(options)
 	for index in _choices.size():
-		var choice := _button(_choices[index], true)
+		var choice := _button(GameText.symbol_label(_choices[index]), true)
 		choice.name = "Choice%d" % (index + 1)
-		choice.tooltip_text = "Phím %d" % (index + 1)
+		choice.tooltip_text = GameText.KEY_NUMBER_FORMAT % (index + 1)
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.custom_minimum_size.y = 60
 		choice.pressed.connect(_select_choice.bind(index))
 		options.add_child(choice)
 
-	_feedback = _label("Chọn dấu đầu tiên.", 18, MUTED, true)
+	_feedback = _label(GameText.PUZZLE_FIRST, 18, MUTED, true)
 	_feedback.custom_minimum_size.y = 28
 	_modal_body.add_child(_feedback)
 
@@ -182,13 +181,13 @@ func open_puzzle(solution: Array[String], choices: Array[String]) -> void:
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 10)
 	_modal_body.add_child(actions)
-	_clear = _button("Xóa lượt chọn")
+	_clear = _button(GameText.PUZZLE_CLEAR)
 	_clear.name = "ClearChoice"
 	_clear.pressed.connect(_clear_attempt)
 	actions.add_child(_clear)
-	var close := _button("Quay lại tìm dấu")
+	var close := _button(GameText.PUZZLE_CLOSE)
 	close.name = "ClosePuzzle"
-	close.tooltip_text = "Phím Esc"
+	close.tooltip_text = GameText.KEY_ESCAPE
 	close.pressed.connect(_close_modal)
 	actions.add_child(close)
 	_update_attempt()
@@ -196,12 +195,11 @@ func open_puzzle(solution: Array[String], choices: Array[String]) -> void:
 
 func show_completion(elapsed_seconds: float) -> void:
 	_open_modal(Modal.COMPLETION)
-	_modal_body.add_child(_label("Đã qua Đền Vọng Âm", 32, TEXT, true))
+	_modal_body.add_child(_label(GameText.COMPLETION_TITLE, 32, TEXT, true))
 	var seconds := maxi(0, int(elapsed_seconds))
-	_modal_body.add_child(
-		_label("Thời gian  %d:%02d" % [int(seconds / 60.0), seconds % 60], 20, AMBER, true)
-	)
-	var restart := _button("Chơi lại", true)
+	var time_text := GameText.TIME_FORMAT % [int(seconds / 60.0), seconds % 60]
+	_modal_body.add_child(_label(time_text, 20, AMBER, true))
+	var restart := _button(GameText.RESTART, true)
 	restart.name = "Restart"
 	restart.custom_minimum_size = Vector2(180, 52)
 	restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -213,20 +211,20 @@ func show_completion(elapsed_seconds: float) -> void:
 func _show_pause() -> void:
 	_open_modal(Modal.PAUSE)
 	get_tree().paused = true
-	_modal_body.add_child(_label("Tạm dừng", 31, TEXT, true))
+	_modal_body.add_child(_label(GameText.PAUSE, 31, TEXT, true))
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 10)
 	_modal_body.add_child(actions)
 
-	var resume := _button("Tiếp tục", true)
+	var resume := _button(GameText.RESUME, true)
 	resume.name = "Resume"
 	resume.pressed.connect(_close_modal)
 	actions.add_child(resume)
 	resume.grab_focus()
 
-	var restart := _button("Chơi lại từ đầu")
+	var restart := _button(GameText.RESTART_FROM_BEGINNING)
 	restart.name = "PauseRestart"
 	restart.custom_minimum_size.x = 162
 	restart.pressed.connect(func() -> void:
@@ -243,7 +241,7 @@ func _build_hud() -> void:
 	var title_text := VBoxContainer.new()
 	title_text.add_theme_constant_override("separation", 1)
 	title.add_child(title_text)
-	title_text.add_child(_label("Đền Vọng Âm", 21, TEXT))
+	title_text.add_child(_label(GameText.GAME_TITLE, 21, TEXT))
 	_area_name = _label("", 15, AMBER)
 	_area_name.name = "AreaName"
 	title_text.add_child(_area_name)
@@ -254,13 +252,14 @@ func _build_hud() -> void:
 	progress.offset_left = -284
 	progress.offset_right = -130
 	progress.offset_top = 21
-	_clue_count = _label("Dấu khắc  0 / 3", 18, TEXT, true)
+	_clue_count = _label("", 18, TEXT, true)
 	progress.add_child(_clue_count)
+	set_progress(0)
 
-	var pause := _button("Tạm dừng")
+	var pause := _button(GameText.PAUSE)
 	pause.name = "Pause"
 	pause.custom_minimum_size = Vector2(96, 56)
-	pause.tooltip_text = "Phím Esc"
+	pause.tooltip_text = GameText.KEY_ESCAPE
 	pause.add_theme_stylebox_override("normal", _box(HUD_PANEL, BORDER, 6))
 	pause.pressed.connect(_show_pause)
 	_hud.add_child(pause)
@@ -312,10 +311,10 @@ func _build_pads() -> void:
 	var interact := PackedVector2Array([
 		Vector2(0, -10), Vector2(9, 0), Vector2(0, 10), Vector2(-9, 0), Vector2(0, -10)
 	])
-	_add_pad("MoveLeft", left, "Trái", &"Move_left", false, 23, 84)
-	_add_pad("MoveRight", right, "Phải", &"Move_right", false, 118, 84)
-	_add_pad("Interact", interact, "Tương tác", &"", true, -251, 114)
-	_add_pad("Jump", jump, "Nhảy", &"Jump", true, -125, 102)
+	_add_pad("MoveLeft", left, GameText.CONTROLS_LEFT, &"Move_left", false, 23, 84)
+	_add_pad("MoveRight", right, GameText.CONTROLS_RIGHT, &"Move_right", false, 118, 84)
+	_add_pad("Interact", interact, GameText.CONTROLS_INTERACT, &"", true, -251, 114)
+	_add_pad("Jump", jump, GameText.CONTROLS_JUMP, &"Jump", true, -125, 102)
 
 
 func _add_pad(
@@ -414,17 +413,17 @@ func _select_choice(index: int) -> void:
 			puzzle_solved.emit()
 			return
 		_attempt.clear()
-		_feedback.text = "Thứ tự chưa đúng. Hãy thử lại."
+		_feedback.text = GameText.PUZZLE_WRONG
 		_feedback.add_theme_color_override("font_color", Color("#ffb49a"))
 	else:
-		_feedback.text = "Chọn dấu tiếp theo."
+		_feedback.text = GameText.PUZZLE_NEXT
 		_feedback.add_theme_color_override("font_color", MUTED)
 	_update_attempt()
 
 
 func _clear_attempt() -> void:
 	_attempt.clear()
-	_feedback.text = "Chọn dấu đầu tiên."
+	_feedback.text = GameText.PUZZLE_FIRST
 	_feedback.add_theme_color_override("font_color", MUTED)
 	_update_attempt()
 
@@ -432,7 +431,7 @@ func _clear_attempt() -> void:
 func _update_attempt() -> void:
 	for index in _slots.size():
 		var filled := index < _attempt.size()
-		_slots[index].text = _attempt[index] if filled else str(index + 1)
+		_slots[index].text = GameText.symbol_label(_attempt[index]) if filled else str(index + 1)
 		_slots[index].add_theme_color_override("font_color", AMBER if filled else MUTED)
 	_clear.disabled = _attempt.is_empty()
 

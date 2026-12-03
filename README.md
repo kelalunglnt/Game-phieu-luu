@@ -4,6 +4,8 @@ Bản chơi thử đi cảnh giải đố đưa người chơi qua Cầu đổ l
 
 Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
 
+Sửa lời nhắc, nút, biển chỉ đường và tên dấu khắc trong [`prototype/text_vi.gd`](prototype/text_vi.gd). Hướng dẫn bàn giao cho Claude Code nằm trong [`CLAUDE.md`](CLAUDE.md).
+
 Để tạo APK cài thử trên Android, cài Android SDK và mẫu xuất tương ứng với phiên bản Godot, rồi chọn preset **Android** và xuất bản debug. App hỗ trợ ARM 32 bit và 64 bit. Nút Quay lại của Android tạm dừng, tiếp tục hoặc đóng bảng câu đố theo màn hình đang mở.
 
 Có thể tạo APK debug bằng GitHub Actions: vào tab **Actions**, chọn **Build Android APK** rồi **Run workflow** (workflow cũng tự chạy cho mỗi Pull Request vào `main`). Tệp `DenVongAm-debug.apk` nằm ở mục **Artifacts** của lượt chạy. APK chỉ ký bằng khóa debug được tạo trong lượt chạy, không dùng để phát hành lên Google Play và không có khóa nào được lưu trong repo.

@@ -1,5 +1,7 @@
 extends Node2D
 
+const GameText = preload("res://prototype/text_vi.gd")
+
 const INK := Color("#221d22")
 const STONE := Color("#52463f")
 const BEVEL := Color("#a38065")
@@ -270,9 +272,9 @@ func _draw() -> void:
 	if _ruins == null:
 		_draw_foreground_pillar(Vector2(46, 326), 210)
 		_draw_foreground_pillar(Vector2(261, 326), 119)
-	_draw_sign(Vector2(536, 326), "Nhảy qua khe")
-	_draw_sign(Vector2(3780, 326), "Qua bệ di động")
-	_draw_sign(Vector2(4115, 301), "Chờ bệ đến gần")
+	_draw_sign(Vector2(536, 326), GameText.WORLD_SIGN_JUMP)
+	_draw_sign(Vector2(3780, 326), GameText.WORLD_SIGN_MOVING)
+	_draw_sign(Vector2(4115, 301), GameText.WORLD_SIGN_WAIT)
 	for base in CISTERN_TORCHES:
 		_draw_torch(base, 52.0)
 	for base in HALL_TORCHES:
@@ -750,18 +752,18 @@ func _draw_mural(base: Vector2, symbol: String, index: int, seen: bool) -> void:
 	draw_arc(center, 24, 0, TAU, 32, Color("#b49465"), 1, true)
 	draw_arc(center, 21, 0, TAU, 32, Color("#75654d"), 1, true)
 	_draw_symbol(symbol, center, color)
-	_center_text("DẤU KHẮC %s" % (index + 1), base + Vector2(0, -91), 104, 10, color)
-	_center_text(symbol, base + Vector2(0, -17), 104, 14, PAPER)
+	_center_text(GameText.WORLD_MURAL_INDEX_FORMAT % (index + 1), base + Vector2(0, -91), 104, 10, color)
+	_center_text(GameText.symbol_label(symbol), base + Vector2(0, -17), 104, 14, PAPER)
 
 
 func _draw_symbol(symbol: String, at: Vector2, color: Color) -> void:
 	match symbol:
-		"Mặt trời":
+		GameText.SYMBOL_SUN:
 			draw_circle(at, 7, color, false, 1.5, true)
 			for ray in 8:
 				var axis := Vector2.from_angle(float(ray) * TAU / 8.0)
 				draw_line(at + axis * 11, at + axis * 17, color, 1.5, true)
-		"Lá":
+		GameText.SYMBOL_LEAF:
 			var profile := PackedVector2Array([
 				at + Vector2(-12, 12), at + Vector2(-11, 2), at + Vector2(-6, -7),
 				at + Vector2(3, -12), at + Vector2(13, -14), at + Vector2(13, -4),
@@ -771,7 +773,7 @@ func _draw_symbol(symbol: String, at: Vector2, color: Color) -> void:
 			draw_line(at + Vector2(-14, 15), at + Vector2(7, -7), color, 1.6, true)
 			draw_line(at + Vector2(-4, 5), at + Vector2(-5, -2), color, 1.2, true)
 			draw_line(at + Vector2(0, 1), at + Vector2(7, 1), color, 1.2, true)
-		"Sóng":
+		GameText.SYMBOL_WAVE:
 			for row in [-8, 0, 8]:
 				var wave := PackedVector2Array()
 				for step in 25:
@@ -821,7 +823,7 @@ func _draw_gate() -> void:
 			var center := top + Vector2(offset, 54)
 			draw_circle(center, 6, INK, true, -1, true)
 			draw_colored_polygon(_diamond(center, 3, 4), GOLD)
-	_center_text("CỬA VỌNG ÂM", top + Vector2(0, -9), 116, 10, PAPER)
+	_center_text(GameText.WORLD_GATE_TITLE, top + Vector2(0, -9), 116, 10, PAPER)
 
 
 func _draw_crypt_lantern(base: Vector2, lit: bool) -> void:
@@ -926,7 +928,7 @@ func _draw_crypt_seal() -> void:
 			_draw_glow(at, 12.0, Color("#ffb671a0"))
 		draw_colored_polygon(_diamond(at, 5.1, 6.0), INK)
 		draw_colored_polygon(_diamond(at, 2.8, 3.7), GOLD if lit else Color("#9a7976"))
-	_center_text("PHONG ẤN", top - Vector2(0, 10), 116, 10, PAPER)
+	_center_text(GameText.WORLD_SEAL_TITLE, top - Vector2(0, 10), 116, 10, PAPER)
 
 
 func _draw_finish() -> void:
@@ -945,7 +947,7 @@ func _draw_finish() -> void:
 	var center := base + Vector2(0, -62)
 	draw_arc(center, 16, 0, TAU, 40, Color("#f3d096"), 0.95, true)
 	draw_colored_polygon(_diamond(center, 7, 10), GOLD)
-	_center_text("LỐI RA", base + Vector2(0, -124), 104, 11, PAPER)
+	_center_text(GameText.WORLD_EXIT_TITLE, base + Vector2(0, -124), 104, 11, PAPER)
 
 
 func _draw_glow(center: Vector2, radius: float, color: Color) -> void:

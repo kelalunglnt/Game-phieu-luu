@@ -5,6 +5,7 @@ const CheckpointScene = preload("res://Template/Scenes/Levels/Chack_point/check_
 const Scenery = preload("res://prototype/scenery.gd")
 const Interface = preload("res://prototype/interface.gd")
 const CryptBridge = preload("res://prototype/crypt_bridge.gd")
+const GameText = preload("res://prototype/text_vi.gd")
 
 enum Area { BRIDGE, CISTERN, HALL, CRYPT }
 
@@ -13,7 +14,6 @@ const FALL_LIMIT := 427.0
 const CISTERN_START_X := 3910.0
 const HALL_START_X := 6810.0
 const CRYPT_START_X := 7680.0
-const AREA_NAMES: Array[String] = ["Cầu đổ", "Hồ chứa ngầm", "Sảnh tượng", "Địa cung"]
 const GATE := Rect2(7230, 211, 50, 115)
 const CRYPT_SEAL := Rect2(11115, 211, 50, 115)
 const FINISH := Vector2(11280, 326)
@@ -28,11 +28,11 @@ const CRYPT_BRIDGES: Array[Rect2] = [
 	Rect2(8081, 313, 250, 18), Rect2(9440, 291, 272, 18),
 ]
 const MURALS: Array[Dictionary] = [
-	{"position": Vector2(330, 326), "symbol": "Mặt trời"},
-	{"position": Vector2(3550, 326), "symbol": "Lá"},
-	{"position": Vector2(6640, 310), "symbol": "Sóng"},
+	{"position": Vector2(330, 326), "symbol": GameText.SYMBOL_SUN},
+	{"position": Vector2(3550, 326), "symbol": GameText.SYMBOL_LEAF},
+	{"position": Vector2(6640, 310), "symbol": GameText.SYMBOL_WAVE},
 ]
-const CHOICES: Array[String] = ["Lá", "Sóng", "Mặt trời"]
+const CHOICES: Array[String] = [GameText.SYMBOL_LEAF, GameText.SYMBOL_WAVE, GameText.SYMBOL_SUN]
 
 # Each span defines the left edge, right edge and height of its walkable surface.
 const TERRAIN_SPANS: Array[Vector3i] = [
@@ -122,7 +122,7 @@ func _ready() -> void:
 	interface.puzzle_solved.connect(_open_gate)
 	interface.restart_requested.connect(_restart)
 	_update_area()
-	interface.show_notice("Nhớ thứ tự các dấu khắc trên đường.")
+	interface.show_notice(GameText.INTRO_HINT)
 	_update_camera()
 	camera.reset_smoothing()
 
@@ -161,12 +161,12 @@ func _try_interact() -> void:
 		_light_crypt_lantern(lantern)
 		return
 	if not crypt_seal_open and _is_near_door(CRYPT_SEAL):
-		interface.show_notice("Thắp đủ ba đèn cổ để mở lối ra.")
+		interface.show_notice(GameText.SEAL_NEEDS_LANTERNS_NOTICE)
 		return
 	if gate_open or not _is_near_door(GATE):
 		return
 	if clues_found.size() < MURALS.size():
-		interface.show_notice("Bạn mới gặp %d / %d dấu khắc. Hãy quay lại tìm đủ rồi mở cửa." % [clues_found.size(), MURALS.size()])
+		interface.show_notice(GameText.GATE_MISSING_NOTICE_FORMAT % [clues_found.size(), MURALS.size()])
 		return
 	var solution: Array[String] = []
 	for mural in MURALS:
@@ -193,7 +193,7 @@ func _update_area() -> void:
 		area = Area.CISTERN
 	if area != _current_area:
 		_current_area = area
-		interface.set_area_name(AREA_NAMES[area])
+		interface.set_area_name(GameText.AREA_NAMES[area])
 		if area == Area.CRYPT:
 			interface.set_lantern_progress(crypt_lanterns_lit.size())
 		else:
@@ -232,13 +232,13 @@ func _update_interaction_hint() -> void:
 	var hint := ""
 	if not gate_open and _is_near_door(GATE):
 		if clues_found.size() < MURALS.size():
-			hint = "Cửa ký hiệu · cần đủ %d dấu khắc (đã gặp %d)" % [MURALS.size(), clues_found.size()]
+			hint = GameText.GATE_MISSING_HINT_FORMAT % [MURALS.size(), clues_found.size()]
 		else:
-			hint = "Mở cửa ký hiệu · E hoặc Tương tác"
+			hint = GameText.GATE_INTERACTION_FORMAT % GameText.CONTROLS_INTERACT
 	elif _near_unlit_crypt_lantern() >= 0:
-		hint = "Thắp đèn cổ · E hoặc Tương tác"
+		hint = GameText.LANTERN_INTERACTION_FORMAT % GameText.CONTROLS_INTERACT
 	elif not crypt_seal_open and _is_near_door(CRYPT_SEAL):
-		hint = "Thắp đủ ba đèn cổ để mở lối ra"
+		hint = GameText.SEAL_NEEDS_LANTERNS
 	if hint != _interaction_hint:
 		_interaction_hint = hint
 		interface.set_interact_hint(hint)
@@ -250,18 +250,18 @@ func _light_crypt_lantern(index: int) -> void:
 	interface.set_lantern_progress(crypt_lanterns_lit.size())
 	if index < _crypt_bridges.size():
 		_crypt_bridges[index].rise()
-		interface.show_notice("Chờ cầu đá nâng lên.")
+		interface.show_notice(GameText.BRIDGE_RAISING)
 	if crypt_lanterns_lit.size() == CRYPT_LANTERNS.size():
 		crypt_seal_open = true
 		_seal_collision.set_deferred(&"disabled", true)
 		scenery.open_crypt_seal()
-		interface.show_notice("Ba đèn đã cháy. Lối ra mở rồi.")
+		interface.show_notice(GameText.SEAL_OPEN)
 	_update_interaction_hint()
 
 
 func _on_crypt_bridge_raised(index: int) -> void:
 	if absf(player.position.x - CRYPT_LANTERNS[index].x) < 260 and not finished:
-		interface.show_notice("Cầu đá đã nâng.")
+		interface.show_notice(GameText.BRIDGE_READY)
 
 
 func _on_checkpoint_entered(body: Node2D, index: int) -> void:
@@ -269,7 +269,7 @@ func _on_checkpoint_entered(body: Node2D, index: int) -> void:
 		return
 	_checkpoint_index = index
 	scenery.set_checkpoint(index)
-	interface.show_notice("Đã thắp đèn hồi sinh")
+	interface.show_notice(GameText.CHECKPOINT_LIT)
 
 
 func _respawn() -> void:
@@ -280,7 +280,7 @@ func _respawn() -> void:
 	player.coyote_time.stop()
 	_update_camera()
 	camera.reset_smoothing()
-	interface.show_notice("Trở lại đèn hồi sinh")
+	interface.show_notice(GameText.CHECKPOINT_RESPAWN)
 
 
 func _open_gate() -> void:
@@ -288,7 +288,7 @@ func _open_gate() -> void:
 	_gate_collision.set_deferred(&"disabled", true)
 	scenery.set_gate_open(true)
 	_update_interaction_hint()
-	interface.show_notice("Cửa đã mở. Đi tiếp xuống địa cung.")
+	interface.show_notice(GameText.GATE_OPEN)
 
 
 func _update_camera() -> void:
