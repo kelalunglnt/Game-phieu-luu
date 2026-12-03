@@ -30,6 +30,7 @@ class PadIcon extends Control:
 var _hud: Control
 var _pads: Control
 var _clue_count: Label
+var _area_name: Label
 var _hint_panel: PanelContainer
 var _hint: Label
 var _notice_panel: PanelContainer
@@ -99,6 +100,10 @@ func set_interact_hint(text: String) -> void:
 func set_progress(found: int) -> void:
 	_clue_count.text = "Dấu khắc  %d / 3" % clampi(found, 0, 3)
 	_clue_count.add_theme_color_override("font_color", AMBER if found >= 3 else TEXT)
+
+
+func set_area_name(text: String) -> void:
+	_area_name.text = text
 
 
 func show_notice(text: String) -> void:
@@ -190,7 +195,13 @@ func _build_hud() -> void:
 	var title := _panel(HUD_PANEL, BORDER, 6, 13, 6)
 	_hud.add_child(title)
 	title.position = Vector2(23, 21)
-	title.add_child(_label("Đền Vọng Âm", 21, TEXT))
+	var title_text := VBoxContainer.new()
+	title_text.add_theme_constant_override("separation", 1)
+	title.add_child(title_text)
+	title_text.add_child(_label("Đền Vọng Âm", 21, TEXT))
+	_area_name = _label("", 15, AMBER)
+	_area_name.name = "AreaName"
+	title_text.add_child(_area_name)
 
 	var progress := _panel(HUD_PANEL, BORDER, 6, 12, 6)
 	_hud.add_child(progress)

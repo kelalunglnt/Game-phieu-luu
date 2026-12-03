@@ -10,6 +10,18 @@ const COPPER := Color("#b97e4e")
 const LIMESTONE := Color("#cfaf88")
 const AQUEDUCT_START := 3880.0
 const AQUEDUCT_END := 6890.0
+const CISTERN_TRANSITION := Vector2(3720, 4010)
+const HALL_TRANSITION := Vector2(6610, 6980)
+const FLOOD_END := 6822.0
+const WATER_SURFACE := 397.0
+const RIPPLE_FRAME := 1.0 / 12.0
+const CISTERN_TORCHES: Array[Vector2] = [
+	Vector2(4068, 301), Vector2(4660, 316), Vector2(5235, 250),
+	Vector2(6090, 315), Vector2(6688, 310),
+]
+const HALL_TORCHES: Array[Vector2] = [
+	Vector2(6960, 326), Vector2(7073, 326), Vector2(7398, 326), Vector2(7657, 326),
+]
 const WORLD_LENGTH := 7700.0
 const CITY_TOP := 49.0
 const CITY_HEIGHT := 462.0
@@ -20,6 +32,8 @@ const RUIN_PILLAR := Rect2(1730, 6, 442, 688)
 const CITY_TEXTURE := "res://prototype/art/city-dusk.webp"
 const MASONRY_TEXTURE := "res://prototype/art/masonry.webp"
 const RUINS_TEXTURE := "res://prototype/art/ruins.webp"
+const CISTERN_TEXTURE := "res://prototype/art/cistern.webp"
+const SUN_HALL_TEXTURE := "res://prototype/art/sun-hall.webp"
 
 var _terrain: Array[Rect2] = []
 var _checkpoints: Array[Vector2] = []
@@ -30,6 +44,13 @@ var _checkpoint := 0
 var _gate_open := false
 var _seen_murals: Dictionary[int, bool] = {}
 var _skyline: Node2D
+var _cistern: Sprite2D
+var _sun_hall: Sprite2D
+var _water: Node2D
+var _ripple_left := 0.0
+var _ripple_right := 0.0
+var _ripple_time := 0.0
+var _ripple_accumulator := RIPPLE_FRAME
 var _foreground: Node2D
 var _city: Texture2D
 var _stone: Texture2D
@@ -76,26 +97,82 @@ func _ready() -> void:
 	_lamplight.height = 128
 
 	_skyline = Node2D.new()
-	_skyline.z_index = -1
+	_skyline.z_index = -4
 	_skyline.draw.connect(_draw_skyline)
 	add_child(_skyline)
+	_cistern = _add_panorama(CISTERN_TEXTURE, -3)
+	_sun_hall = _add_panorama(SUN_HALL_TEXTURE, -2)
+	_water = Node2D.new()
+	_water.z_index = -1
+	_water.draw.connect(_draw_water)
+	add_child(_water)
 	_foreground = Node2D.new()
 	_foreground.z_index = 1
 	_foreground.draw.connect(_draw_foreground)
 	add_child(_foreground)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_2d()
 	if camera == null:
 		return
 	var view_width := get_viewport_rect().size.x / camera.zoom.x
-	var left := camera.get_screen_center_position().x - view_width * 0.5
-	var journey := clampf(left / maxf(WORLD_LENGTH - view_width, 1.0), 0.0, 1.0)
+	var center := camera.get_screen_center_position().x
+	var left := center - view_width * 0.5
+	var journey := clampf(left / (AQUEDUCT_START + 60.0), 0.0, 1.0)
 	var available_pan := maxf(_panorama_width - view_width, 0.0)
 	var margin := minf(PANORAMA_MARGIN, available_pan * 0.2)
 	_skyline.position.x = left - margin - journey * (available_pan - margin * 2.0)
 	_foreground.position.x = -left * 0.13
+
+	var wet := smoothstep(CISTERN_TRANSITION.x, CISTERN_TRANSITION.y, center)
+	var hall := smoothstep(HALL_TRANSITION.x, HALL_TRANSITION.y, center)
+	_position_panorama(_cistern, left, view_width, CISTERN_TRANSITION.x, HALL_TRANSITION.x - 100.0, wet)
+	_position_panorama(_sun_hall, left, view_width, HALL_TRANSITION.x - 240.0, WORLD_LENGTH - 215.0, hall)
+	_skyline.visible = (_cistern == null or wet < 1.0) and (_sun_hall == null or hall < 1.0)
+	if _cistern and hall >= 1.0 and _sun_hall:
+		_cistern.hide()
+
+	_water.visible = left + view_width >= AQUEDUCT_START and left <= FLOOD_END
+	if _water.visible:
+		_ripple_accumulator += delta
+		if _ripple_accumulator >= RIPPLE_FRAME:
+			_ripple_time = fposmod(_ripple_time + _ripple_accumulator, TAU * 180)
+			_ripple_accumulator = 0.0
+			_ripple_left = maxf(AQUEDUCT_START, left - 34.0)
+			_ripple_right = minf(FLOOD_END, left + view_width + 34.0)
+			_water.queue_redraw()
+
+
+func _add_panorama(texture_path: String, depth: int) -> Sprite2D:
+	if not ResourceLoader.exists(texture_path):
+		return null
+	var panorama := Sprite2D.new()
+	panorama.texture = load(texture_path) as Texture2D
+	panorama.centered = false
+	panorama.scale = Vector2.ONE * CITY_HEIGHT / panorama.texture.get_height()
+	panorama.position.y = CITY_TOP
+	panorama.z_index = depth
+	panorama.hide()
+	add_child(panorama)
+	return panorama
+
+
+func _position_panorama(
+	layer: Sprite2D, left: float, view_width: float, area_start: float, area_end: float, opacity: float,
+) -> void:
+	if layer == null:
+		return
+	layer.visible = opacity > 0.001
+	if not layer.visible:
+		return
+	var texture_width := layer.texture.get_width()
+	layer.scale.x = maxf(layer.scale.y, view_width / texture_width)
+	var travel := maxf(layer.scale.x * texture_width - view_width, 0.0)
+	var inset := minf(70.0, travel * 0.18)
+	var progress := clampf((left + view_width * 0.5 - area_start) / (area_end - area_start), 0.0, 1.0)
+	layer.position.x = left - inset - progress * (travel - 2.0 * inset)
+	layer.modulate.a = opacity
 
 
 func set_checkpoint(index: int) -> void:
@@ -129,6 +206,10 @@ func _draw() -> void:
 	_draw_sign(Vector2(536, 326), "Nhảy qua khe")
 	_draw_sign(Vector2(3780, 326), "Qua bệ di động")
 	_draw_sign(Vector2(4115, 301), "Chờ bệ đến gần")
+	for base in CISTERN_TORCHES:
+		_draw_torch(base, 52.0)
+	for base in HALL_TORCHES:
+		_draw_torch(base, 81.0)
 
 	for index in _checkpoints.size():
 		_draw_checkpoint(_checkpoints[index] - Vector2(22, 0), index == _checkpoint)
@@ -163,9 +244,12 @@ func _draw_ruins() -> void:
 				rng.randi_range(0, 4), Color("#776b64"))
 
 	if _ruins:
-		_draw_atlas_prop(RUIN_GATE, Vector2(6945, 356), 194, Color("#b6a09a"))
+		if _cistern:
+			_draw_atlas_prop(RUIN_PILLAR, Vector2(3839, 326), 229, Color("#85818d"))
+		if _sun_hall == null:
+			_draw_atlas_prop(RUIN_GATE, Vector2(6945, 356), 194, Color("#b6a09a"))
 		_draw_atlas_prop(RUIN_PILLAR, Vector2(7178, 335), 116, Color("#bca69b"), true)
-		_draw_atlas_prop(RUIN_GATE, Vector2(7540, 336), 230, Color("#c7ad99"), true)
+		_draw_atlas_prop(RUIN_GATE, Vector2(7567, 336), 198, Color("#b7a18a"), true)
 	else:
 		_draw_broken_arch(Vector2(7032, 371), 216.0, 86.0, 2, Color("#7e6d5d"))
 		_draw_broken_arch(Vector2(7527, 362), 262.0, 126.0, 0, Color("#927b66"))
@@ -247,34 +331,35 @@ func _draw_shaft(
 
 
 func _draw_aqueduct() -> void:
-	var iron := Color("#58463e")
-	var rust := Color("#815540")
-	for x in range(int(AQUEDUCT_START), int(AQUEDUCT_END), 286):
-		var base := Vector2(x, 472)
-		var height := 311.0 + 16.0 * sin(float(x) * 0.011)
-		var damage := 3 if x % 5 == 1 else 0
-		_draw_broken_arch(base, height, 128.0, damage, Color("#706960"))
-		if _ruins and x % 4 == 0:
-			_draw_atlas_prop(RUIN_RUBBLE, base + Vector2(83, 0), 37, Color("#a29b88"))
-		var top := base - Vector2(0, height + 17)
-		var left := top - Vector2(138, 0)
-		var right := top + Vector2(143, -3)
-		draw_line(left, right, iron, 5, true)
-		draw_line(left + Vector2(7, 10), right + Vector2(-5, 10), rust, 2.0, true)
-		for bay in 8:
-			var anchor := left + Vector2(5 + bay * 34, 0)
-			draw_line(anchor, anchor + Vector2(20, 10), iron, 1.5, true)
+	var iron := Color("#444b53")
+	var rust := Color("#75594b")
+	if _cistern:
+		_draw_broken_arch(Vector2(4228, 473), 272.0, 94.0, 3, Color("#4d555b"))
+		_draw_broken_arch(Vector2(5680, 473), 291.0, 107.0, 2, Color("#50585e"))
+		if _ruins:
+			_draw_atlas_prop(RUIN_PILLAR, Vector2(6150, 465), 244, Color("#8291a0"), true)
+	else:
+		for x in range(int(AQUEDUCT_START), int(AQUEDUCT_END), 286):
+			var base := Vector2(x, 472)
+			var height := 311.0 + 16.0 * sin(float(x) * 0.011)
+			var damage := 3 if x % 5 == 1 else 0
+			_draw_broken_arch(base, height, 128.0, damage, Color("#706960"))
 
-	for x in [4210.0, 5590.0]:
-		var mast := Vector2(x, 97)
-		draw_line(mast + Vector2(124, -55), mast, iron, 4, true)
-		draw_line(mast, mast + Vector2(59, 84), iron, 5, true)
-		draw_line(mast + Vector2(24, -8), mast + Vector2(65, 62), rust, 3, true)
+	for x in [4284.0, 5664.0]:
+		var pivot := Vector2(x, 159)
+		var pivot_mount := pivot + Vector2(-62, -35)
+		var cable_end := pivot + Vector2(125, 45)
+		draw_line(pivot_mount, pivot, iron, 4, true)
+		draw_line(pivot, pivot + Vector2(34, 39), iron, 3, true)
+		draw_line(pivot_mount + Vector2(9, -6), pivot + Vector2(4, 5), rust, 2, true)
+		draw_circle(pivot, 8.0, iron.darkened(0.22), true, -1.0, true)
+		draw_circle(pivot, 6.0, rust, false, 1.5, true)
+		draw_circle(pivot, 2.0, rust.lightened(0.24), true, -1.0, true)
 		var cable := PackedVector2Array()
-		for step in 18:
-			var t := float(step) / 17.0
-			cable.append(mast + Vector2(225 * t - 102, 11 + sin(t * PI) * 45))
-		draw_polyline(cable, iron.darkened(0.18), 2, true)
+		for step in 16:
+			var t := float(step) / 15.0
+			cable.append(pivot.lerp(cable_end, t) + Vector2(0.0, sin(t * PI) * 21.0))
+		draw_polyline(cable, iron.darkened(0.25), 1.65, true)
 
 
 func _draw_rubble_cluster(
@@ -290,12 +375,62 @@ func _draw_rubble_cluster(
 
 
 func _draw_lower_mist() -> void:
-	var lower := Rect2(-1000, 342, 10300, 165)
-	_gradient(self, lower, Color("#3b2f3400"), Color("#211c26"))
-	for x in range(-272, 8210, 72):
-		var y := 372.0 + 4.0 * sin(float(x) * 0.037)
-		var color := Color("#a9bca125") if x > AQUEDUCT_START and x < AQUEDUCT_END else Color("#c6a39624")
-		draw_line(Vector2(x, y), Vector2(x + 29, y + 0.5), color, 1.0)
+	var before_cistern := Rect2(-1000, 343, AQUEDUCT_START + 1000.0, 162)
+	var after_cistern := Rect2(FLOOD_END, 343, WORLD_LENGTH + 300.0 - FLOOD_END, 162)
+	_gradient(self, before_cistern, Color("#3b2f3400"), Color("#211c26"))
+	_gradient(self, after_cistern, Color("#472b2300"), Color("#28202a"))
+
+
+func _draw_water() -> void:
+	var water_bounds := Rect2(AQUEDUCT_START, WATER_SURFACE, FLOOD_END - AQUEDUCT_START, 135.0)
+	_gradient(_water, water_bounds, Color("#38627a48"), Color("#101725a6"))
+	_water.draw_line(water_bounds.position, Vector2(water_bounds.end.x, WATER_SURFACE),
+		Color("#a4ceed2e"), 0.85, true)
+	for lane in 5:
+		var spacing := 52.0 + float(lane) * 9.0
+		var offset := float(lane) * 33.0
+		var x := floorf((_ripple_left - offset) / spacing) * spacing + offset
+		while x < _ripple_right:
+			var pulse := x * 0.047 + _ripple_time * (0.79 + float(lane) * 0.13)
+			var y := WATER_SURFACE + 3.0 + float(lane) * 11.0 + sin(pulse) * 1.7
+			var drift := 8.0 * sin(pulse * 0.79)
+			var line_start := clampf(x + drift, AQUEDUCT_START, FLOOD_END)
+			var line_end := clampf(line_start + 9.0 + 15.0 * (0.5 + sin(pulse * 1.9) * 0.5),
+				AQUEDUCT_START, FLOOD_END)
+			var shine := Color(0.63, 0.82, 0.94, (0.21 - 0.032 * lane) * (0.67 + 0.33 * sin(pulse)))
+			_water.draw_line(Vector2(line_start, y), Vector2(line_end, y), shine, 0.9, true)
+			x += spacing
+
+	for torch in CISTERN_TORCHES:
+		if torch.x < _ripple_left - 50.0 or torch.x > _ripple_right + 50.0:
+			continue
+		for strip in 7:
+			var wave := sin(_ripple_time * 1.38 + float(strip) * 1.88)
+			var y := WATER_SURFACE + 6.0 + float(strip) * 7.0
+			var x := torch.x + wave * (2.2 + float(strip) * 1.7)
+			var width := 4.0 + (wave + 1.0) * 5.0 + float(strip) * 1.1
+			var amber := Color(0.89, 0.62, 0.29, 0.19 * (1.0 - float(strip) / 8.0))
+			_water.draw_line(Vector2(x - width, y), Vector2(x + width, y), amber, 1.2, true)
+
+
+func _draw_torch(base: Vector2, elevation: float) -> void:
+	var flame := base - Vector2(0, elevation)
+	var socket := flame + Vector2(0, 8)
+	var staff := Color("#514338")
+	draw_rect(Rect2(socket.x - 2, socket.y + 3, 4, base.y - socket.y - 3), staff)
+	draw_line(socket + Vector2(0, 12), base - Vector2(0, 3), Color("#9b6b4d73"), 1.0)
+	draw_rect(Rect2(base.x - 6, base.y - 4, 12, 4), Color("#4e3d34"))
+	_draw_glow(flame, 36.0, Color("#f3914f9b"))
+	draw_colored_polygon(PackedVector2Array([
+		socket + Vector2(-6, -2), socket + Vector2(6, -2),
+		socket + Vector2(4, 4), socket + Vector2(-4, 4),
+	]), Color("#9f7150"))
+	draw_colored_polygon(PackedVector2Array([
+		flame + Vector2(-3.4, 4.7), flame + Vector2(-4.2, 0.4),
+		flame + Vector2(-0.8, -6.8), flame + Vector2(0.0, -10.7),
+		flame + Vector2(4.3, -3.0), flame + Vector2(4.0, 2.3), flame + Vector2(1.7, 5.3),
+	]), Color("#fab266"))
+	draw_colored_polygon(_diamond(flame + Vector2(0, 1.2), 1.7, 3.7), Color("#f9dfac"))
 
 
 func _draw_ledge(ledge: Rect2) -> void:
@@ -343,11 +478,17 @@ func _draw_painted_ledge(ledge: Rect2, support: Rect2) -> void:
 	var height := minf(support.size.y, texture_size.y / texture_scale)
 	var left := ledge.position.x
 	var start := fposmod(left * 7.11 + 188.0, texture_size.x * 0.54)
+	var pigment := Color("#ebd5c6")
+	var mid_x := ledge.get_center().x
+	if mid_x >= AQUEDUCT_START and mid_x < FLOOD_END:
+		pigment = Color("#adbfcb")
+	elif mid_x >= FLOOD_END:
+		pigment = Color("#ecd1ba")
 	while left < ledge.end.x - 0.01:
 		var width := minf(ledge.end.x - left, (texture_size.x - start) / texture_scale)
 		var source := Rect2(start, 0, width * texture_scale, height * texture_scale)
 		var destination := Rect2(left, ledge.position.y, width, height)
-		draw_texture_rect_region(_stone, destination, source, Color("#ebd5c6"))
+		draw_texture_rect_region(_stone, destination, source, pigment)
 		left += width
 		start = 0.0
 
@@ -355,6 +496,8 @@ func _draw_painted_ledge(ledge: Rect2, support: Rect2) -> void:
 	_gradient(self, Rect2(ledge.position.x, shade_top, ledge.size.x, ledge.position.y + height - shade_top),
 		Color("#291d2a00"), INK)
 	var rim := Color("#e0b3846e")
+	if mid_x >= AQUEDUCT_START and mid_x < FLOOD_END:
+		rim = Color("#b5d9ed8c")
 	draw_line(ledge.position + Vector2(0.5, 0.6), Vector2(ledge.end.x - 0.5, ledge.position.y + 0.6), rim, 1.1)
 	draw_line(ledge.position + Vector2(0.5, 1.0), Vector2(ledge.position.x + 0.5, support.end.y),
 		Color("#2c2222ad"), 2.0)
@@ -383,7 +526,7 @@ func _draw_ragged_brick(face: Rect2, rng: RandomNumberGenerator, tint: Color) ->
 	draw_line(points[5], points[6], tint.darkened(0.24), 0.8, true)
 
 
-func _draw_stone(points: PackedVector2Array, tint: Color) -> void:
+func _draw_stone(points: PackedVector2Array, tint: Color, texture_opacity: float = 0.65) -> void:
 	draw_colored_polygon(points, tint)
 	if _stone == null:
 		return
@@ -402,7 +545,7 @@ func _draw_stone(points: PackedVector2Array, tint: Color) -> void:
 	for point in points:
 		uv.append((slack * shift + (point - bounds.position) * scale) / texture_size)
 	var pigment := tint.lightened(0.52)
-	pigment.a = 0.65
+	pigment.a = texture_opacity
 	draw_polygon(points, PackedColorArray([pigment]), uv, _stone)
 
 
@@ -537,32 +680,38 @@ func _draw_gate() -> void:
 	var top := Vector2(base.x, _gate.position.y)
 	var span := _gate.size.x / 2.0
 	draw_colored_polygon(_arch(top - Vector2(0, 27), span + 33, _gate.size.y + 27), INK)
-	_draw_stone(_arch(top - Vector2(0, 24), span + 29, _gate.size.y + 24), Color("#776456"))
-	draw_colored_polygon(_arch(top - Vector2(0, 12), span + 15, _gate.size.y + 12), Color("#41372e"))
-	draw_colored_polygon(_arch(top, span, _gate.size.y), Color("#312821"))
+	_draw_stone(_arch(top - Vector2(0, 24), span + 29, _gate.size.y + 24), Color("#756052"))
+	_draw_stone(_arch(top - Vector2(0, 12), span + 15, _gate.size.y + 12), Color("#49392f"), 0.40)
+	draw_colored_polygon(_arch(top, span, _gate.size.y), Color("#2e2424"))
 	for side in [-1, 1]:
 		var column_x: float = base.x + side * (span + 19)
-		draw_rect(Rect2(column_x - 7, top.y + 24, 14, _gate.size.y - 24), Color("#927857"))
-		draw_rect(Rect2(column_x - 6, top.y + 24, 2, _gate.size.y - 25), MOSS)
-		draw_rect(Rect2(column_x - 12, base.y - 9, 24, 9), STONE)
-		draw_rect(Rect2(column_x - 12, top.y + 20, 24, 5), BEVEL)
+		var column := Rect2(column_x - 7, top.y + 24, 14, _gate.size.y - 24)
+		_draw_stone(_rect_points(column), Color("#725944"))
+		_draw_stone(_rect_points(Rect2(column_x - 12, base.y - 9, 24, 9)), Color("#69564a"))
+		_draw_stone(_rect_points(Rect2(column_x - 12, top.y + 20, 24, 7)), Color("#82664e"))
+		draw_line(column.position + Vector2(2, 6), column.position + Vector2(2, column.size.y - 7),
+			Color("#c9a87e59"), 1.1, true)
 		var torch := Vector2(column_x, top.y + 11)
 		_draw_glow(torch, 29, Color("#ffc065a5"))
 		draw_colored_polygon(_diamond(torch, 3, 6), GOLD)
 
 	if _gate_open:
-		draw_colored_polygon(_arch(top + Vector2(0, 5), span - 3, _gate.size.y - 5), Color("#7d8760"))
-		draw_colored_polygon(_arch(top + Vector2(0, 23), span - 8, _gate.size.y - 23), Color("#b4be8a"))
+		draw_colored_polygon(_arch(top + Vector2(0, 5), span - 3, _gate.size.y - 5), Color("#482e31"))
+		draw_colored_polygon(_arch(top + Vector2(0, 25), span - 8, _gate.size.y - 25), Color("#976049"))
+		_draw_glow(base - Vector2(0, 28), 36, Color("#f6b260ac"))
 		draw_rect(Rect2(base - Vector2(span, 4), Vector2(span * 2, 4)), GOLD)
 	else:
-		draw_colored_polygon(_arch(top + Vector2(0, 2), span - 2, _gate.size.y - 2), Color("#72503a"))
-		draw_line(top + Vector2(0, 3), base, Color("#d29759"), 2)
+		var leaf := _arch(top + Vector2(0, 2), span - 2, _gate.size.y - 2)
+		_draw_stone(leaf, Color("#66483a"), 0.38)
+		draw_line(top + Vector2(0, 3), base, Color("#d297598c"), 1.6)
 		draw_line(top + Vector2(-3, 5), base - Vector2(3, 0), INK, 1)
 		for offset in [-18, -9, 9, 18]:
-			draw_line(top + Vector2(offset, 29), base + Vector2(offset, -3), Color("#503c2f"), 1.2)
-			draw_line(top + Vector2(offset + 1, 29), base + Vector2(offset + 1, -3), Color("#9c6846"), 1)
+			draw_line(top + Vector2(offset, 29), base + Vector2(offset, -3), Color("#4e382da4"), 1.0)
+			draw_line(top + Vector2(offset + 1, 29), base + Vector2(offset + 1, -3), Color("#c88d5966"), 0.8)
 		for y in [28, 66, 96]:
-			draw_line(top + Vector2(-span + 2, y), top + Vector2(span - 2, y), Color("#9b734b"), 2)
+			draw_line(top + Vector2(-span + 2, y), top + Vector2(span - 2, y), Color("#8a634a"), 2)
+			for rivet_x in [-18, -6, 6, 18]:
+				draw_circle(top + Vector2(rivet_x, y), 0.85, Color("#d19e68"), true, -1.0, true)
 		for offset in [-13, 0, 13]:
 			var center := top + Vector2(offset, 54)
 			draw_circle(center, 6, INK, true, -1, true)
@@ -574,13 +723,13 @@ func _draw_finish() -> void:
 	var base := _finish
 	var top := base + Vector2(0, -149)
 	draw_colored_polygon(_arch(top, 62, 149), INK)
-	_draw_stone(_arch(top + Vector2(0, 4), 57, 145), Color("#736257"))
-	draw_colored_polygon(_arch(top + Vector2(0, 13), 46, 136), Color("#392e31"))
+	_draw_stone(_arch(top + Vector2(0, 4), 57, 145), Color("#766052"))
+	_draw_stone(_arch(top + Vector2(0, 13), 46, 136), Color("#433330"), 0.45)
 	var threshold := _arch(top + Vector2(0, 23), 38, 126)
 	var shades := PackedColorArray()
 	for point in threshold:
 		var depth := clampf((point.y - top.y - 23.0) / 126.0, 0.0, 1.0)
-		shades.append(Color("#563b39").lerp(Color("#b47f53"), depth))
+		shades.append(Color("#4c3233").lerp(Color("#a66d48"), depth))
 	draw_polygon(threshold, shades)
 	_draw_glow(base + Vector2(0, -37), 71, Color("#ed9b4fbb"))
 	var center := base + Vector2(0, -62)

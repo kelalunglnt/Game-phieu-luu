@@ -1,6 +1,6 @@
 # Đền Vọng Âm
 
-Bản chơi thử đi cảnh giải đố gồm một màn. Bạn điều khiển một người đàn ông sống sót qua các cầu đá và đền đổ giữa một thành cổ chìm trong sương hoàng hôn. Vượt các bệ đá, quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở cửa. Đèn hồi sinh giữ lại các manh mối đã thấy. Có thể đóng bảng câu đố để quay lại xem dấu khắc.
+Bản chơi thử đi cảnh giải đố gồm một màn. Bạn điều khiển một người đàn ông sống sót băng qua Cầu đổ lúc hoàng hôn, vượt các bệ đá di động trong Hồ chứa ngầm rồi đến cửa khóa ở Sảnh tượng. Quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở cửa. Đèn hồi sinh giữ lại các manh mối đã thấy. Có thể đóng bảng câu đố để quay lại xem dấu khắc.
 
 Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
 

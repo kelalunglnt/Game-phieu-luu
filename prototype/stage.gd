@@ -7,6 +7,9 @@ const Interface = preload("res://prototype/interface.gd")
 
 const WORLD_WIDTH := 7700.0
 const FALL_LIMIT := 427.0
+const CISTERN_START_X := 3910.0
+const HALL_START_X := 6810.0
+const AREA_NAMES: Array[String] = ["Cầu đổ", "Hồ chứa ngầm", "Sảnh tượng"]
 const GATE := Rect2(7230, 211, 50, 115)
 const FINISH := Vector2(7525, 326)
 const CHECKPOINTS: Array[Vector2] = [
@@ -56,6 +59,7 @@ var _checkpoint_index := 0
 var _gate_collision: CollisionShape2D
 var _elapsed_seconds := 0.0
 var _near_gate := false
+var _current_area := -1
 
 
 func _ready() -> void:
@@ -84,6 +88,7 @@ func _ready() -> void:
 	interface.puzzle_solved.connect(_open_gate)
 	interface.restart_requested.connect(_restart)
 	interface.set_progress(0)
+	_update_area()
 	interface.show_notice("Nhớ thứ tự các dấu khắc trên đường.")
 	_update_camera()
 	camera.reset_smoothing()
@@ -99,6 +104,7 @@ func _physics_process(delta: float) -> void:
 		player.set_physics_process(true)
 	if player.position.y > FALL_LIMIT:
 		_respawn()
+	_update_area()
 	_observe_nearby_murals()
 	_update_gate_hint()
 	_update_camera()
@@ -127,6 +133,17 @@ func _try_interact() -> void:
 func _freeze_player() -> void:
 	player.velocity = Vector2.ZERO
 	player.set_physics_process(false)
+
+
+func _update_area() -> void:
+	var area := 0
+	if player.position.x >= HALL_START_X:
+		area = 2
+	elif player.position.x >= CISTERN_START_X:
+		area = 1
+	if area != _current_area:
+		_current_area = area
+		interface.set_area_name(AREA_NAMES[area])
 
 
 func _observe_nearby_murals() -> void:
