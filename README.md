@@ -1,6 +1,6 @@
 # Đền Vọng Âm
 
-Bản chơi thử đi cảnh giải đố gồm một màn. Bạn điều khiển một người đàn ông sống sót băng qua Cầu đổ lúc hoàng hôn, vượt các bệ đá di động trong Hồ chứa ngầm rồi đến cửa khóa ở Sảnh tượng. Quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở cửa. Đèn hồi sinh giữ lại các manh mối đã thấy. Có thể đóng bảng câu đố để quay lại xem dấu khắc.
+Bản chơi thử đi cảnh giải đố đưa người chơi qua Cầu đổ lúc hoàng hôn, các bệ đá di động trong Hồ chứa ngầm và cửa khóa ở Sảnh tượng. Quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở đường xuống Địa cung. Trong Địa cung, thắp ba đèn cổ để nâng hai cầu đá và mở lối ra. Điểm hồi sinh giữ các dấu đã thấy, đèn đã thắp và cầu đã nâng.
 
 Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
 
@@ -8,9 +8,10 @@ Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoạ
 | --- | --- | --- |
 | Di chuyển | ← / → hoặc A / D | Trái / Phải |
 | Nhảy | Space | Nhảy |
-| Mở bảng câu đố khi đứng gần cửa | E | Tương tác |
+| Mở bảng câu đố hoặc thắp đèn cổ khi đứng gần | E | Tương tác |
 | Chọn ký hiệu theo nút trên bảng | 1 / 2 / 3 hoặc chuột | Chạm ký hiệu |
 | Đóng bảng để đi tiếp | Esc | Quay lại tìm dấu |
+| Tạm dừng hoặc tiếp tục khi đang đi cảnh | Esc | Tạm dừng hoặc Tiếp tục |
 
 Màn mới nằm trong `prototype/stage.tscn`. Toàn cảnh và chất liệu phong cảnh nằm trong `prototype/art/`, còn bộ hoạt ảnh nhân vật nằm trong `prototype/actor/`. Hai màn mẫu nằm trong `Template/Scenes/Levels/Demo_level/` và có thể chạy riêng bằng **F6** trong trình biên tập Godot. Phần mã điều khiển và điểm hồi sinh dựa trên mẫu Windy-Codes, ghi công theo giấy phép và nguồn tài nguyên ở phần dưới.
 

@@ -12,6 +12,10 @@ const AQUEDUCT_START := 3880.0
 const AQUEDUCT_END := 6890.0
 const CISTERN_TRANSITION := Vector2(3720, 4010)
 const HALL_TRANSITION := Vector2(6610, 6980)
+const HALL_END := 7700.0
+const CRYPT_TRANSITION := Vector2(7580, 7900)
+const CRYPT_START := 7680.0
+const EMBER_FRAME := 1.0 / 10.0
 const FLOOD_END := 6822.0
 const WATER_SURFACE := 397.0
 const RIPPLE_FRAME := 1.0 / 12.0
@@ -22,7 +26,7 @@ const CISTERN_TORCHES: Array[Vector2] = [
 const HALL_TORCHES: Array[Vector2] = [
 	Vector2(6960, 326), Vector2(7073, 326), Vector2(7398, 326), Vector2(7657, 326),
 ]
-const WORLD_LENGTH := 7700.0
+const WORLD_LENGTH := 11480.0
 const CITY_TOP := 49.0
 const CITY_HEIGHT := 462.0
 const PANORAMA_MARGIN := 113.0
@@ -34,6 +38,7 @@ const MASONRY_TEXTURE := "res://prototype/art/masonry.webp"
 const RUINS_TEXTURE := "res://prototype/art/ruins.webp"
 const CISTERN_TEXTURE := "res://prototype/art/cistern.webp"
 const SUN_HALL_TEXTURE := "res://prototype/art/sun-hall.webp"
+const CRYPT_TEXTURE := "res://prototype/art/crypt.webp"
 
 var _terrain: Array[Rect2] = []
 var _checkpoints: Array[Vector2] = []
@@ -42,10 +47,19 @@ var _gate := Rect2()
 var _finish := Vector2.ZERO
 var _checkpoint := 0
 var _gate_open := false
+var _crypt_lanterns: Array[Vector2] = []
+var _crypt_seal := Rect2()
+var _crypt_seal_open := false
+var _lit_crypt_lanterns: Dictionary[int, bool] = {}
 var _seen_murals: Dictionary[int, bool] = {}
 var _skyline: Node2D
 var _cistern: Sprite2D
 var _sun_hall: Sprite2D
+var _crypt: Sprite2D
+var _crypt_fx: Node2D
+var _ember_time := 0.0
+var _ember_accumulator := EMBER_FRAME
+var _visible_lanterns: Array[Vector2] = []
 var _water: Node2D
 var _ripple_left := 0.0
 var _ripple_right := 0.0
@@ -102,6 +116,10 @@ func _ready() -> void:
 	add_child(_skyline)
 	_cistern = _add_panorama(CISTERN_TEXTURE, -3)
 	_sun_hall = _add_panorama(SUN_HALL_TEXTURE, -2)
+	_crypt = _add_panorama(CRYPT_TEXTURE, -1)
+	_crypt_fx = Node2D.new()
+	_crypt_fx.draw.connect(_draw_crypt_embers)
+	add_child(_crypt_fx)
 	_water = Node2D.new()
 	_water.z_index = -1
 	_water.draw.connect(_draw_water)
@@ -127,11 +145,20 @@ func _process(delta: float) -> void:
 
 	var wet := smoothstep(CISTERN_TRANSITION.x, CISTERN_TRANSITION.y, center)
 	var hall := smoothstep(HALL_TRANSITION.x, HALL_TRANSITION.y, center)
+	var crypt := smoothstep(CRYPT_TRANSITION.x, CRYPT_TRANSITION.y, center)
 	_position_panorama(_cistern, left, view_width, CISTERN_TRANSITION.x, HALL_TRANSITION.x - 100.0, wet)
-	_position_panorama(_sun_hall, left, view_width, HALL_TRANSITION.x - 240.0, WORLD_LENGTH - 215.0, hall)
-	_skyline.visible = (_cistern == null or wet < 1.0) and (_sun_hall == null or hall < 1.0)
-	if _cistern and hall >= 1.0 and _sun_hall:
+	_position_panorama(_sun_hall, left, view_width, HALL_TRANSITION.x - 240.0, HALL_END - 215.0, hall)
+	_position_panorama(_crypt, left, view_width, CRYPT_TRANSITION.x - 185.0, WORLD_LENGTH, crypt)
+
+	var wet_opaque := _cistern != null and wet >= 1.0
+	var hall_opaque := _sun_hall != null and hall >= 1.0
+	var crypt_opaque := _crypt != null and crypt >= 1.0
+	_skyline.visible = not (wet_opaque or hall_opaque or crypt_opaque)
+	if _cistern and (hall_opaque or crypt_opaque):
 		_cistern.hide()
+	if _sun_hall and crypt_opaque:
+		_sun_hall.hide()
+	_update_crypt_embers(left, left + view_width, delta)
 
 	_water.visible = left + view_width >= AQUEDUCT_START and left <= FLOOD_END
 	if _water.visible:
@@ -175,6 +202,45 @@ func _position_panorama(
 	layer.modulate.a = opacity
 
 
+func configure_crypt(lanterns: Array[Vector2], seal: Rect2) -> void:
+	_crypt_lanterns = lanterns
+	_crypt_seal = seal
+	_crypt_seal_open = false
+	_lit_crypt_lanterns.clear()
+	queue_redraw()
+
+
+func light_crypt_lantern(index: int) -> void:
+	if index < 0 or index >= _crypt_lanterns.size() or _lit_crypt_lanterns.has(index):
+		return
+	_lit_crypt_lanterns[index] = true
+	queue_redraw()
+
+
+func open_crypt_seal() -> void:
+	if _crypt_seal_open:
+		return
+	_crypt_seal_open = true
+	queue_redraw()
+
+
+func _update_crypt_embers(left: float, right: float, delta: float) -> void:
+	_visible_lanterns.clear()
+	for index in _lit_crypt_lanterns:
+		var lantern := _crypt_lanterns[index]
+		if lantern.x >= left - 52.0 and lantern.x <= right + 52.0:
+			_visible_lanterns.append(lantern)
+	_crypt_fx.visible = not _visible_lanterns.is_empty()
+	if not _crypt_fx.visible:
+		return
+	_ember_accumulator += delta
+	if _ember_accumulator < EMBER_FRAME:
+		return
+	_ember_time = fposmod(_ember_time + _ember_accumulator, 80.0)
+	_ember_accumulator = 0.0
+	_crypt_fx.queue_redraw()
+
+
 func set_checkpoint(index: int) -> void:
 	_checkpoint = index
 	queue_redraw()
@@ -193,6 +259,7 @@ func set_mural_seen(index: int) -> void:
 func _draw() -> void:
 	_draw_ruins()
 	_draw_aqueduct()
+	_draw_crypt_ruins()
 	_draw_lower_mist()
 	for ledge in _terrain:
 		_draw_ledge(ledge)
@@ -218,7 +285,27 @@ func _draw() -> void:
 		_draw_mural(mural["position"], mural["symbol"], index, _seen_murals.has(index))
 
 	_draw_gate()
+	for index in _crypt_lanterns.size():
+		_draw_crypt_lantern(_crypt_lanterns[index], _lit_crypt_lanterns.has(index))
+	if _crypt_seal.has_area():
+		_draw_crypt_seal()
 	_draw_finish()
+
+
+func _draw_crypt_ruins() -> void:
+	if _ruins == null or _crypt_lanterns.is_empty():
+		return
+	_draw_atlas_prop(RUIN_GATE, Vector2(7780, 357), 240, Color("#a08a88"))
+	for index in _crypt_lanterns.size():
+		var at := _crypt_lanterns[index]
+		var direction := -1.0 if index == 1 else 1.0
+		_draw_atlas_prop(RUIN_PILLAR, at + Vector2(direction * 96.0, 41), 162.0,
+			Color("#846d6c"), index == 1)
+		_draw_atlas_prop(RUIN_RUBBLE, at + Vector2(-85.0 * direction, 1), 17.0, Color("#9d807a"),
+			index == 2)
+	if _crypt_seal.has_area():
+		_draw_atlas_prop(RUIN_GATE, Vector2(_finish.x + 24.0, _finish.y + 34.0), 214.0,
+			Color("#9a7d77"), true)
 
 
 func _draw_ruins() -> void:
@@ -376,9 +463,11 @@ func _draw_rubble_cluster(
 
 func _draw_lower_mist() -> void:
 	var before_cistern := Rect2(-1000, 343, AQUEDUCT_START + 1000.0, 162)
-	var after_cistern := Rect2(FLOOD_END, 343, WORLD_LENGTH + 300.0 - FLOOD_END, 162)
+	var hall := Rect2(FLOOD_END, 343, CRYPT_START - FLOOD_END, 162)
+	var crypt := Rect2(CRYPT_START, 353, WORLD_LENGTH + 300.0 - CRYPT_START, 155)
 	_gradient(self, before_cistern, Color("#3b2f3400"), Color("#211c26"))
-	_gradient(self, after_cistern, Color("#472b2300"), Color("#28202a"))
+	_gradient(self, hall, Color("#472b2300"), Color("#28202a"))
+	_gradient(self, crypt, Color("#3a242700"), Color("#211a22"))
 
 
 func _draw_water() -> void:
@@ -478,17 +567,22 @@ func _draw_painted_ledge(ledge: Rect2, support: Rect2) -> void:
 	var height := minf(support.size.y, texture_size.y / texture_scale)
 	var left := ledge.position.x
 	var start := fposmod(left * 7.11 + 188.0, texture_size.x * 0.54)
-	var pigment := Color("#ebd5c6")
-	var mid_x := ledge.get_center().x
-	if mid_x >= AQUEDUCT_START and mid_x < FLOOD_END:
-		pigment = Color("#adbfcb")
-	elif mid_x >= FLOOD_END:
-		pigment = Color("#ecd1ba")
+	var wet := ledge.get_center().x >= AQUEDUCT_START and ledge.get_center().x < FLOOD_END
 	while left < ledge.end.x - 0.01:
 		var width := minf(ledge.end.x - left, (texture_size.x - start) / texture_scale)
 		var source := Rect2(start, 0, width * texture_scale, height * texture_scale)
 		var destination := Rect2(left, ledge.position.y, width, height)
-		draw_texture_rect_region(_stone, destination, source, pigment)
+		var left_pigment := _ledge_pigment(left, wet)
+		var right_pigment := _ledge_pigment(destination.end.x, wet)
+		if left_pigment.is_equal_approx(right_pigment):
+			draw_texture_rect_region(_stone, destination, source, left_pigment)
+		else:
+			var uv := _rect_points(source)
+			for index in uv.size():
+				uv[index] /= texture_size
+			draw_polygon(_rect_points(destination), PackedColorArray([
+				left_pigment, right_pigment, right_pigment, left_pigment,
+			]), uv, _stone)
 		left += width
 		start = 0.0
 
@@ -496,13 +590,24 @@ func _draw_painted_ledge(ledge: Rect2, support: Rect2) -> void:
 	_gradient(self, Rect2(ledge.position.x, shade_top, ledge.size.x, ledge.position.y + height - shade_top),
 		Color("#291d2a00"), INK)
 	var rim := Color("#e0b3846e")
-	if mid_x >= AQUEDUCT_START and mid_x < FLOOD_END:
+	if wet:
 		rim = Color("#b5d9ed8c")
+	elif ledge.position.x >= CRYPT_START:
+		rim = Color("#ead3bc8c")
 	draw_line(ledge.position + Vector2(0.5, 0.6), Vector2(ledge.end.x - 0.5, ledge.position.y + 0.6), rim, 1.1)
 	draw_line(ledge.position + Vector2(0.5, 1.0), Vector2(ledge.position.x + 0.5, support.end.y),
 		Color("#2c2222ad"), 2.0)
 	draw_line(Vector2(ledge.end.x - 0.5, ledge.position.y + 1.0),
 		Vector2(ledge.end.x - 0.5, support.end.y), Color("#2c2222ad"), 2.0)
+
+
+func _ledge_pigment(x: float, wet: bool) -> Color:
+	if wet:
+		return Color("#adbfcb")
+	if x < FLOOD_END:
+		return Color("#ebd5c6")
+	var crypt_shade := smoothstep(CRYPT_TRANSITION.x, CRYPT_TRANSITION.y, x)
+	return Color("#ecd1ba").lerp(Color("#c1a39e"), crypt_shade)
 
 
 func _draw_ragged_brick(face: Rect2, rng: RandomNumberGenerator, tint: Color) -> void:
@@ -719,6 +824,111 @@ func _draw_gate() -> void:
 	_center_text("CỬA VỌNG ÂM", top + Vector2(0, -9), 116, 10, PAPER)
 
 
+func _draw_crypt_lantern(base: Vector2, lit: bool) -> void:
+	var flame := base - Vector2(0, 66)
+	if lit:
+		draw_texture_rect(_lamplight, Rect2(base - Vector2(58, 13), Vector2(116, 25)), false,
+			Color("#f7a35d98"))
+		_draw_glow(flame, 46.0, Color("#f6a96b99"))
+		_draw_glow(flame, 24.0, Color("#fac2768e"))
+	else:
+		_draw_glow(flame, 23.0, Color("#d1b5ad40"))
+
+	_draw_stone(_rect_points(Rect2(base.x - 23, base.y - 8, 46, 8)), Color("#715653"))
+	_draw_stone(_rect_points(Rect2(base.x - 16, base.y - 14, 32, 6)), Color("#896b64"))
+	var pedestal := PackedVector2Array([
+		base + Vector2(-12, -14), base + Vector2(-8, -43),
+		base + Vector2(8, -43), base + Vector2(12, -14),
+	])
+	_draw_stone(pedestal, Color("#78615c"))
+	draw_colored_polygon(_diamond(base - Vector2(0, 28), 4.2, 6.0),
+		Color("#e5b284") if lit else Color("#ad928a"))
+	_draw_stone(_rect_points(Rect2(base.x - 14, base.y - 48, 28, 6)), Color("#927169"))
+
+	var cage := PackedVector2Array([
+		flame + Vector2(-10, 17), flame + Vector2(-13, -9), flame + Vector2(-7, -15),
+		flame + Vector2(7, -15), flame + Vector2(13, -9), flame + Vector2(10, 17),
+	])
+	var brass := Color("#bd8b6d") if lit else Color("#a38c85")
+	draw_colored_polygon(cage, brass)
+	var glass := PackedVector2Array([
+		flame + Vector2(-8, 14), flame + Vector2(-10, -8), flame + Vector2(-5, -12),
+		flame + Vector2(5, -12), flame + Vector2(10, -8), flame + Vector2(8, 14),
+	])
+	draw_colored_polygon(glass, Color("#a25b37") if lit else Color("#40373d"))
+	draw_polyline(PackedVector2Array([cage[1], cage[2], cage[3], cage[4]]),
+		brass.lightened(0.22), 1.2, true)
+	for side in [-1.0, 1.0]:
+		draw_line(flame + Vector2(side * 5.0, -12), flame + Vector2(side * 3.5, 14),
+			brass.darkened(0.28), 1.1, true)
+	draw_rect(Rect2(flame.x - 14, flame.y + 15, 28, 3), brass.darkened(0.29))
+	draw_colored_polygon(_diamond(flame + Vector2(0, -17), 3.5, 4.0), brass)
+	if lit:
+		draw_colored_polygon(PackedVector2Array([
+			flame + Vector2(-5, 6), flame + Vector2(-4, 0), flame + Vector2(0, -8),
+			flame + Vector2(1, -3), flame + Vector2(4, -1), flame + Vector2(5, 5),
+			flame + Vector2(2, 9), flame + Vector2(-2, 9),
+		]), Color("#ffd08a"))
+		draw_colored_polygon(_diamond(flame + Vector2(0, 4), 2.0, 4.8), Color("#fff1bf"))
+	else:
+		draw_colored_polygon(_diamond(flame + Vector2(0, 4), 1.7, 2.5), Color("#dac3b2"))
+
+
+func _draw_crypt_embers() -> void:
+	for base in _visible_lanterns:
+		for spark in 5:
+			var seed := base.x * 0.031 + float(spark) * 0.226
+			var progress := fposmod(_ember_time * (0.36 + float(spark) * 0.026) + seed, 1.0)
+			var drift := sin(progress * 4.8 + seed * 5.0) * (3.1 + progress * 10.0)
+			var point := base + Vector2(drift, -79.0 - progress * 42.0)
+			var color := Color(1.0, 0.72, 0.42, 0.83 * (1.0 - progress))
+			_crypt_fx.draw_circle(point, lerpf(1.05, 0.32, progress), color, true, -1.0, true)
+
+
+func _draw_crypt_seal() -> void:
+	var base := Vector2(_crypt_seal.get_center().x, _crypt_seal.end.y)
+	var top := Vector2(base.x, _crypt_seal.position.y)
+	var span := _crypt_seal.size.x * 0.5
+	var height := _crypt_seal.size.y
+	draw_colored_polygon(_arch(top - Vector2(0, 32), span + 35, height + 32), INK)
+	_draw_stone(_arch(top - Vector2(0, 28), span + 31, height + 28), Color("#664d4c"))
+	_draw_stone(_arch(top - Vector2(0, 13), span + 17, height + 13), Color("#463637"), 0.49)
+	draw_colored_polygon(_arch(top, span + 1, height), Color("#2f242a"))
+	for side in [-1.0, 1.0]:
+		var x: float = base.x + side * (span + 23.0)
+		var column := Rect2(x - 6, top.y + 22, 12, height - 22)
+		_draw_stone(_rect_points(column), Color("#765850"))
+		_draw_stone(_rect_points(Rect2(x - 11, base.y - 9, 22, 9)), Color("#70544e"))
+		_draw_stone(_rect_points(Rect2(x - 10, top.y + 23, 20, 5)), Color("#956e5a"))
+		draw_line(column.position + Vector2(3, 8), column.position + Vector2(3, column.size.y - 9),
+			Color("#c08d7277"), 1.15)
+
+	if _crypt_seal_open:
+		var passage := _arch(top + Vector2(0, 4), span - 3, height - 4)
+		var hues := PackedColorArray()
+		for point in passage:
+			var warmth := clampf((point.y - top.y) / height, 0.0, 1.0)
+			hues.append(Color("#4d3138").lerp(Color("#b2754b"), warmth))
+		draw_polygon(passage, hues)
+		_draw_glow(base - Vector2(0, 25), 39.0, Color("#fdab6489"))
+		draw_line(base + Vector2(-span + 1, -1), base + Vector2(span - 1, -1), GOLD, 2)
+	else:
+		_draw_stone(_arch(top + Vector2(0, 2), span - 2, height - 2), Color("#5d423e"), 0.51)
+		var center := top + Vector2(0, 51.0)
+		draw_arc(center, 16.0, 0.0, TAU, 28, Color("#bc9178"), 1.0, true)
+		draw_colored_polygon(_diamond(center, 8.0, 12.0), Color("#9a705c"))
+		draw_line(top + Vector2(-span + 1, 76), top + Vector2(span - 1, 76), Color("#b5886c"), 1.1)
+		draw_line(top + Vector2(0, 77), base - Vector2(0, 2), Color("#31262a"), 1.8)
+	for index in _crypt_lanterns.size():
+		var at := top + Vector2((float(index) - float(_crypt_lanterns.size() - 1) * 0.5) * 13.0, 11.0)
+		var lit := _lit_crypt_lanterns.has(index)
+		if lit:
+			_draw_glow(at, 12.0, Color("#ffb671a0"))
+		draw_colored_polygon(_diamond(at, 5.1, 6.0), INK)
+		draw_colored_polygon(_diamond(at, 2.8, 3.7), GOLD if lit else Color("#9a7976"))
+	_center_text("PHONG ẤN", top - Vector2(0, 10), 116, 10, PAPER)
+
+
 func _draw_finish() -> void:
 	var base := _finish
 	var top := base + Vector2(0, -149)
@@ -799,7 +1009,7 @@ func _draw_skyline() -> void:
 func _draw_foreground() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 788
-	for x in range(-150, 9200, 149):
+	for x in range(-150, ceili(WORLD_LENGTH * 1.14 + 330), 149):
 		var y := rng.randf_range(411, 462)
 		var size := rng.randf_range(17, 43)
 		var at := Vector2(x + rng.randf_range(-20, 43), y)

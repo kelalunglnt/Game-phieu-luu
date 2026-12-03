@@ -4,16 +4,28 @@ const PlayerController = preload("res://Template/Scenes/Player/player.gd")
 const CheckpointScene = preload("res://Template/Scenes/Levels/Chack_point/check_point.tscn")
 const Scenery = preload("res://prototype/scenery.gd")
 const Interface = preload("res://prototype/interface.gd")
+const CryptBridge = preload("res://prototype/crypt_bridge.gd")
 
-const WORLD_WIDTH := 7700.0
+enum Area { BRIDGE, CISTERN, HALL, CRYPT }
+
+const WORLD_WIDTH := 11480.0
 const FALL_LIMIT := 427.0
 const CISTERN_START_X := 3910.0
 const HALL_START_X := 6810.0
-const AREA_NAMES: Array[String] = ["Cầu đổ", "Hồ chứa ngầm", "Sảnh tượng"]
+const CRYPT_START_X := 7680.0
+const AREA_NAMES: Array[String] = ["Cầu đổ", "Hồ chứa ngầm", "Sảnh tượng", "Địa cung"]
 const GATE := Rect2(7230, 211, 50, 115)
-const FINISH := Vector2(7525, 326)
+const CRYPT_SEAL := Rect2(11115, 211, 50, 115)
+const FINISH := Vector2(11280, 326)
 const CHECKPOINTS: Array[Vector2] = [
 	Vector2(128, 326), Vector2(3360, 326), Vector2(4700, 316), Vector2(6890, 326),
+	Vector2(7835, 326), Vector2(9180, 310), Vector2(10935, 326),
+]
+const CRYPT_LANTERNS: Array[Vector2] = [
+	Vector2(7946, 326), Vector2(9315, 310), Vector2(11015, 326),
+]
+const CRYPT_BRIDGES: Array[Rect2] = [
+	Rect2(8081, 313, 250, 18), Rect2(9440, 291, 272, 18),
 ]
 const MURALS: Array[Dictionary] = [
 	{"position": Vector2(330, 326), "symbol": "Mặt trời"},
@@ -43,7 +55,16 @@ const TERRAIN_SPANS: Array[Vector3i] = [
 	Vector3i(5960, 6150, 315),
 	Vector3i(6260, 6435, 288),
 	Vector3i(6552, 6730, 310),
-	Vector3i(6822, 7700, 326),
+	Vector3i(6822, 8050, 326),
+	Vector3i(8360, 8560, 325),
+	Vector3i(8662, 8786, 305),
+	Vector3i(8890, 9010, 274),
+	Vector3i(9129, 9410, 310),
+	Vector3i(9744, 9935, 308),
+	Vector3i(10034, 10210, 286),
+	Vector3i(10325, 10495, 309),
+	Vector3i(10606, 10755, 278),
+	Vector3i(10865, 11480, 326),
 ]
 
 @onready var player: PlayerController = $Player
@@ -52,13 +73,17 @@ const TERRAIN_SPANS: Array[Vector3i] = [
 @onready var camera: Camera2D = $Camera
 
 var clues_found: Array[int] = []
+var crypt_lanterns_lit: Array[int] = []
 var gate_open := false
+var crypt_seal_open := false
 var finished := false
 
 var _checkpoint_index := 0
 var _gate_collision: CollisionShape2D
+var _seal_collision: CollisionShape2D
+var _crypt_bridges: Array[CryptBridge] = []
 var _elapsed_seconds := 0.0
-var _near_gate := false
+var _interaction_hint := ""
 var _current_area := -1
 
 
@@ -73,8 +98,16 @@ func _ready() -> void:
 	_add_solid($Terrain, Rect2(-36, -100, 36, 530))
 	_add_solid($Terrain, Rect2(WORLD_WIDTH, -100, 36, 530))
 	_gate_collision = _add_solid(self, GATE, "Gate").get_node("CollisionShape2D")
+	_seal_collision = _add_solid(self, CRYPT_SEAL, "CryptSeal").get_node("CollisionShape2D")
 	_add_moving_slab("MovingSlab1", Vector2(4250, 278), 4460, 92, 0.0)
 	_add_moving_slab("MovingSlab2", Vector2(5630, 284), 5850, 94, 1.2)
+	for index in range(CRYPT_BRIDGES.size()):
+		var bridge := CryptBridge.new()
+		bridge.name = "CryptBridge%d" % (index + 1)
+		bridge.configure(CRYPT_BRIDGES[index])
+		bridge.raised.connect(_on_crypt_bridge_raised.bind(index))
+		add_child(bridge)
+		_crypt_bridges.append(bridge)
 	for index in range(CHECKPOINTS.size()):
 		var checkpoint := CheckpointScene.instantiate() as Marker2D
 		checkpoint.position = CHECKPOINTS[index]
@@ -83,11 +116,11 @@ func _ready() -> void:
 		var area: Area2D = checkpoint.get_node("Area2D")
 		area.body_entered.connect(_on_checkpoint_entered.bind(index))
 	scenery.configure(terrain, CHECKPOINTS, MURALS, GATE, FINISH)
+	scenery.configure_crypt(CRYPT_LANTERNS, CRYPT_SEAL)
 	scenery.set_checkpoint(_checkpoint_index)
 	interface.interact_requested.connect(_try_interact)
 	interface.puzzle_solved.connect(_open_gate)
 	interface.restart_requested.connect(_restart)
-	interface.set_progress(0)
 	_update_area()
 	interface.show_notice("Nhớ thứ tự các dấu khắc trên đường.")
 	_update_camera()
@@ -106,9 +139,9 @@ func _physics_process(delta: float) -> void:
 		_respawn()
 	_update_area()
 	_observe_nearby_murals()
-	_update_gate_hint()
+	_update_interaction_hint()
 	_update_camera()
-	if gate_open and player.position.x >= FINISH.x and absf(player.position.y - FINISH.y) < 110:
+	if crypt_seal_open and player.position.x >= FINISH.x and absf(player.position.y - FINISH.y) < 110:
 		finished = true
 		_freeze_player()
 		interface.show_completion(_elapsed_seconds)
@@ -121,7 +154,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _try_interact() -> void:
-	if not _near_gate or gate_open or interface.is_modal_open():
+	if finished or interface.is_modal_open():
+		return
+	var lantern := _near_unlit_crypt_lantern()
+	if lantern >= 0:
+		_light_crypt_lantern(lantern)
+		return
+	if not crypt_seal_open and _is_near_door(CRYPT_SEAL):
+		interface.show_notice("Thắp đủ ba đèn cổ để mở lối ra.")
+		return
+	if gate_open or not _is_near_door(GATE):
 		return
 	var solution: Array[String] = []
 	for mural in MURALS:
@@ -136,14 +178,20 @@ func _freeze_player() -> void:
 
 
 func _update_area() -> void:
-	var area := 0
-	if player.position.x >= HALL_START_X:
-		area = 2
+	var area := Area.BRIDGE
+	if player.position.x >= CRYPT_START_X:
+		area = Area.CRYPT
+	elif player.position.x >= HALL_START_X:
+		area = Area.HALL
 	elif player.position.x >= CISTERN_START_X:
-		area = 1
+		area = Area.CISTERN
 	if area != _current_area:
 		_current_area = area
 		interface.set_area_name(AREA_NAMES[area])
+		if area == Area.CRYPT:
+			interface.set_lantern_progress(crypt_lanterns_lit.size())
+		else:
+			interface.set_progress(clues_found.size())
 
 
 func _observe_nearby_murals() -> void:
@@ -157,12 +205,54 @@ func _observe_nearby_murals() -> void:
 			scenery.set_mural_seen(index)
 
 
-func _update_gate_hint() -> void:
-	var nearby := not gate_open and player.position.x >= GATE.position.x - 120 \
-		and player.position.x < GATE.end.x and absf(player.position.y - GATE.end.y) < 95
-	if nearby != _near_gate:
-		_near_gate = nearby
-		interface.set_interact_hint("Mở cửa ký hiệu · E hoặc Tương tác" if nearby else "")
+func _is_near_door(door: Rect2) -> bool:
+	return player.position.x >= door.position.x - 120 and player.position.x < door.end.x \
+		and absf(player.position.y - door.end.y) < 95
+
+
+func _near_unlit_crypt_lantern() -> int:
+	if not gate_open or _current_area != Area.CRYPT:
+		return -1
+	for index in range(CRYPT_LANTERNS.size()):
+		if crypt_lanterns_lit.has(index):
+			continue
+		var location := CRYPT_LANTERNS[index]
+		if absf(player.position.x - location.x) < 65 and absf(player.position.y - location.y) < 90:
+			return index
+	return -1
+
+
+func _update_interaction_hint() -> void:
+	var hint := ""
+	if not gate_open and _is_near_door(GATE):
+		hint = "Mở cửa ký hiệu · E hoặc Tương tác"
+	elif _near_unlit_crypt_lantern() >= 0:
+		hint = "Thắp đèn cổ · E hoặc Tương tác"
+	elif not crypt_seal_open and _is_near_door(CRYPT_SEAL):
+		hint = "Thắp đủ ba đèn cổ để mở lối ra"
+	if hint != _interaction_hint:
+		_interaction_hint = hint
+		interface.set_interact_hint(hint)
+
+
+func _light_crypt_lantern(index: int) -> void:
+	crypt_lanterns_lit.append(index)
+	scenery.light_crypt_lantern(index)
+	interface.set_lantern_progress(crypt_lanterns_lit.size())
+	if index < _crypt_bridges.size():
+		_crypt_bridges[index].rise()
+		interface.show_notice("Chờ cầu đá nâng lên.")
+	if crypt_lanterns_lit.size() == CRYPT_LANTERNS.size():
+		crypt_seal_open = true
+		_seal_collision.set_deferred(&"disabled", true)
+		scenery.open_crypt_seal()
+		interface.show_notice("Ba đèn đã cháy. Lối ra mở rồi.")
+	_update_interaction_hint()
+
+
+func _on_crypt_bridge_raised(index: int) -> void:
+	if absf(player.position.x - CRYPT_LANTERNS[index].x) < 260 and not finished:
+		interface.show_notice("Cầu đá đã nâng.")
 
 
 func _on_checkpoint_entered(body: Node2D, index: int) -> void:
@@ -188,8 +278,8 @@ func _open_gate() -> void:
 	gate_open = true
 	_gate_collision.set_deferred(&"disabled", true)
 	scenery.set_gate_open(true)
-	_update_gate_hint()
-	interface.show_notice("Cửa đã mở. Đi tiếp để tìm lối ra.")
+	_update_interaction_hint()
+	interface.show_notice("Cửa đã mở. Đi tiếp xuống địa cung.")
 
 
 func _update_camera() -> void:

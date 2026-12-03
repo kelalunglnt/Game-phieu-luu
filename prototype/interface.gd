@@ -4,7 +4,7 @@ signal interact_requested
 signal puzzle_solved
 signal restart_requested
 
-enum Modal { NONE, PUZZLE, COMPLETION }
+enum Modal { NONE, PUZZLE, COMPLETION, PAUSE }
 
 const TEXT := Color("#efe6d2")
 const MUTED := Color("#c6b99e")
@@ -51,6 +51,7 @@ var _clear: Button
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	var screen := Control.new()
 	screen.name = "Screen"
@@ -90,6 +91,11 @@ func _ready() -> void:
 	card.add_child(_modal_body)
 
 
+func _exit_tree() -> void:
+	if _modal_kind == Modal.PAUSE:
+		get_tree().paused = false
+
+
 func set_interact_hint(text: String) -> void:
 	_hint.text = text
 	_hint_panel.visible = not text.is_empty()
@@ -98,8 +104,16 @@ func set_interact_hint(text: String) -> void:
 
 
 func set_progress(found: int) -> void:
-	_clue_count.text = "Dấu khắc  %d / 3" % clampi(found, 0, 3)
-	_clue_count.add_theme_color_override("font_color", AMBER if found >= 3 else TEXT)
+	_set_count("Dấu khắc", found)
+
+
+func set_lantern_progress(lit: int) -> void:
+	_set_count("Đèn cổ", lit)
+
+
+func _set_count(label: String, count: int) -> void:
+	_clue_count.text = "%s  %d / 3" % [label, clampi(count, 0, 3)]
+	_clue_count.add_theme_color_override("font_color", AMBER if count >= 3 else TEXT)
 
 
 func set_area_name(text: String) -> void:
@@ -191,6 +205,32 @@ func show_completion(elapsed_seconds: float) -> void:
 	restart.grab_focus()
 
 
+func _show_pause() -> void:
+	_open_modal(Modal.PAUSE)
+	get_tree().paused = true
+	_modal_body.add_child(_label("Tạm dừng", 31, TEXT, true))
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 10)
+	_modal_body.add_child(actions)
+
+	var resume := _button("Tiếp tục", true)
+	resume.name = "Resume"
+	resume.pressed.connect(_close_modal)
+	actions.add_child(resume)
+	resume.grab_focus()
+
+	var restart := _button("Chơi lại từ đầu")
+	restart.name = "PauseRestart"
+	restart.custom_minimum_size.x = 162
+	restart.pressed.connect(func() -> void:
+		_close_modal()
+		restart_requested.emit()
+	)
+	actions.add_child(restart)
+
+
 func _build_hud() -> void:
 	var title := _panel(HUD_PANEL, BORDER, 6, 13, 6)
 	_hud.add_child(title)
@@ -206,11 +246,24 @@ func _build_hud() -> void:
 	var progress := _panel(HUD_PANEL, BORDER, 6, 12, 6)
 	_hud.add_child(progress)
 	progress.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	progress.offset_left = -177
-	progress.offset_right = -23
+	progress.offset_left = -284
+	progress.offset_right = -130
 	progress.offset_top = 21
 	_clue_count = _label("Dấu khắc  0 / 3", 18, TEXT, true)
 	progress.add_child(_clue_count)
+
+	var pause := _button("Tạm dừng")
+	pause.name = "Pause"
+	pause.custom_minimum_size = Vector2(96, 56)
+	pause.tooltip_text = "Phím Esc"
+	pause.add_theme_stylebox_override("normal", _box(HUD_PANEL, BORDER, 6))
+	pause.pressed.connect(_show_pause)
+	_hud.add_child(pause)
+	pause.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	pause.offset_left = -121
+	pause.offset_right = -23
+	pause.offset_top = 21
+	pause.offset_bottom = 77
 
 	_notice_panel = _panel(HUD_PANEL, BORDER, 6, 15, 8)
 	_hud.add_child(_notice_panel)
@@ -223,6 +276,7 @@ func _build_hud() -> void:
 	_notice_panel.add_child(_notice)
 	_notice_panel.hide()
 	_notice_timer = Timer.new()
+	_notice_timer.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_notice_timer.one_shot = true
 	_notice_timer.wait_time = 4.0
 	_notice_timer.timeout.connect(_notice_panel.hide)
@@ -338,6 +392,8 @@ func _open_modal(kind: Modal) -> void:
 
 
 func _close_modal() -> void:
+	if _modal_kind == Modal.PAUSE:
+		get_tree().paused = false
 	_modal_kind = Modal.NONE
 	_modal.hide()
 	_hud.show()
@@ -377,22 +433,31 @@ func _update_attempt() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _modal_kind != Modal.PUZZLE or not event is InputEventKey:
+	if not event is InputEventKey:
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
 		return
-	match key.keycode:
-		KEY_ESCAPE:
-			_close_modal()
-		KEY_1, KEY_KP_1:
-			_select_choice(0)
-		KEY_2, KEY_KP_2:
-			_select_choice(1)
-		KEY_3, KEY_KP_3:
-			_select_choice(2)
-		_:
-			return
+	if key.keycode == KEY_ESCAPE:
+		match _modal_kind:
+			Modal.NONE:
+				_show_pause()
+			Modal.PUZZLE, Modal.PAUSE:
+				_close_modal()
+			_:
+				return
+	elif _modal_kind == Modal.PUZZLE:
+		match key.keycode:
+			KEY_1, KEY_KP_1:
+				_select_choice(0)
+			KEY_2, KEY_KP_2:
+				_select_choice(1)
+			KEY_3, KEY_KP_3:
+				_select_choice(2)
+			_:
+				return
+	else:
+		return
 	get_viewport().set_input_as_handled()
 
 
