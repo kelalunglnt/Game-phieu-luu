@@ -1,0 +1,142 @@
+name: Build Android APK
+
+# Chạy tay: tab Actions -> "Build Android APK" -> Run workflow.
+# Cũng tự chạy mỗi khi có commit mới trên nhánh main (bỏ khối "push" nếu không muốn).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Khớp với config/features="4.7" trong project.godot.
+  GODOT_VERSION: "4.7.2-stable"
+  # Thư mục mẫu xuất mà Godot tìm: <major>.<minor>.<patch>.<status>
+  GODOT_TEMPLATE_DIR: "4.7.2.stable"
+  # Godot 4.7.2 dùng build-tools 36.1.0 (platform/android/java/app/config.gradle).
+  ANDROID_BUILD_TOOLS: "36.1.0"
+  APK_NAME: "DenVongAm-debug.apk"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cài JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cài Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools build-tools;36.1.0"
+
+      - name: Trỏ Godot tới Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk" || { echo "::error::Không tìm thấy đường dẫn Android SDK"; exit 1; }
+          test -d "$sdk/build-tools/${ANDROID_BUILD_TOOLS}" || { echo "::error::Thiếu build-tools ${ANDROID_BUILD_TOOLS} trong $sdk"; exit 1; }
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+
+      - name: Nạp cache Godot và mẫu xuất Android
+        id: godot-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-android-v1
+
+      - name: Tải Godot và mẫu xuất Android (chỉ khi chưa có cache)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          editor="Godot_v${GODOT_VERSION}_linux.x86_64"
+          templates="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          work="$RUNNER_TEMP/godot-download"
+          mkdir -p "$work" "$HOME/godot-bin" "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          cd "$work"
+          curl -fsSL --retry 3 -O "$base/SHA512-SUMS.txt"
+          curl -fsSL --retry 3 -O "$base/${editor}.zip"
+          curl -fsSL --retry 3 -O "$base/${templates}"
+          # Kiểm tra checksum theo file SHA512-SUMS.txt do Godot phát hành.
+          sha512sum --ignore-missing -c SHA512-SUMS.txt
+          unzip -q "${editor}.zip" -d "$HOME/godot-bin"
+          chmod +x "$HOME/godot-bin/${editor}"
+          # Chỉ lấy phần Android trong gói mẫu xuất (gói đầy đủ rất lớn).
+          unzip -q "$templates" 'templates/android_*' 'templates/version.txt' -d "$work/tpl"
+          mv "$work"/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          ls -l "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+
+      - name: Nạp cache khóa ký debug
+        id: keystore-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.android-debug
+          key: android-debug-keystore-v1
+
+      - name: Tạo khóa ký debug (chỉ khi chưa có)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ks="$HOME/.android-debug/debug.keystore"
+          if [ ! -f "$ks" ]; then
+            mkdir -p "$HOME/.android-debug"
+            keytool -genkeypair -keystore "$ks" -storepass android \
+              -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$ks"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Nhập tài nguyên dự án
+        shell: bash
+        run: |
+          set -uo pipefail
+          "$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --import \
+            || echo "::warning::Bước import trả về mã lỗi, vẫn thử xuất; nếu xuất lỗi thì xem log bước này."
+
+      - name: Xuất APK debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          "$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . \
+            --export-debug "Android" "$GITHUB_WORKSPACE/build/${APK_NAME}"
+          test -s "build/${APK_NAME}" || { echo "::error::Không tạo được APK"; exit 1; }
+          ls -l build
+
+      - name: Kiểm tra chữ ký APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --print-certs "build/${APK_NAME}"
+
+      - name: Tải APK lên
+        uses: actions/upload-artifact@v7
+        with:
+          name: DenVongAm-debug-apk
+          path: build/${{ env.APK_NAME }}
+          if-no-files-found: error
+          retention-days: 14
