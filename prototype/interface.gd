@@ -96,6 +96,11 @@ func _exit_tree() -> void:
 		get_tree().paused = false
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		_handle_back_request()
+
+
 func set_interact_hint(text: String) -> void:
 	_hint.text = text
 	_hint_panel.visible = not text.is_empty()
@@ -432,6 +437,17 @@ func _update_attempt() -> void:
 	_clear.disabled = _attempt.is_empty()
 
 
+func _handle_back_request() -> bool:
+	match _modal_kind:
+		Modal.NONE:
+			_show_pause()
+		Modal.PUZZLE, Modal.PAUSE:
+			_close_modal()
+		_:
+			return false
+	return true
+
+
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
@@ -439,13 +455,8 @@ func _input(event: InputEvent) -> void:
 	if not key.pressed or key.echo:
 		return
 	if key.keycode == KEY_ESCAPE:
-		match _modal_kind:
-			Modal.NONE:
-				_show_pause()
-			Modal.PUZZLE, Modal.PAUSE:
-				_close_modal()
-			_:
-				return
+		if not _handle_back_request():
+			return
 	elif _modal_kind == Modal.PUZZLE:
 		match key.keycode:
 			KEY_1, KEY_KP_1:

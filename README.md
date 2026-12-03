@@ -4,6 +4,8 @@ Bản chơi thử đi cảnh giải đố đưa người chơi qua Cầu đổ l
 
 Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
 
+Để tạo APK cài thử trên Android, cài Android SDK và mẫu xuất tương ứng với phiên bản Godot, rồi chọn preset **Android** và xuất bản debug. App hỗ trợ ARM 32 bit và 64 bit. Nút Quay lại của Android tạm dừng, tiếp tục hoặc đóng bảng câu đố theo màn hình đang mở.
+
 | Hành động | Bàn phím | Cảm ứng |
 | --- | --- | --- |
 | Di chuyển | ← / → hoặc A / D | Trái / Phải |

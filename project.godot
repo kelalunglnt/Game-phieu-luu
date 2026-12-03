@@ -11,6 +11,7 @@ config_version=5
 [application]
 
 config/name="Đền Vọng Âm"
+config/quit_on_go_back=false
 run/main_scene="res://prototype/stage.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.145, 0.114, 0.102, 1)
@@ -31,7 +32,7 @@ SceneTransitions="*res://Template/Scenes/Levels/Scene Transitions/scene_transiti
 window/size/viewport_width=1152
 window/size/viewport_height=648
 window/stretch/mode="canvas_items"
-window/handheld/orientation=0
+window/handheld/orientation=4
 
 [global_group]
 
@@ -72,6 +73,7 @@ pointing/emulate_touch_from_mouse=true
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
