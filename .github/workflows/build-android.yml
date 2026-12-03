@@ -1,10 +1,12 @@
 name: Build Android APK
 
 # Chạy tay: tab Actions -> "Build Android APK" -> Run workflow.
-# Cũng tự chạy mỗi khi có commit mới trên nhánh main (bỏ khối "push" nếu không muốn).
+# Tự chạy khi mở hoặc cập nhật Pull Request vào main (bỏ qua PR chỉ sửa file .md).
+# Chỉ tạo APK debug bằng preset "Android" có sẵn. Không dùng khóa phát hành,
+# không lưu khóa nào trong repo: khóa debug được tạo ngay trong lượt chạy.
 on:
   workflow_dispatch:
-  push:
+  pull_request:
     branches: [main]
     paths-ignore:
       - "**.md"
@@ -23,12 +25,14 @@ env:
   GODOT_TEMPLATE_DIR: "4.7.2.stable"
   # Godot 4.7.2 dùng build-tools 36.1.0 (platform/android/java/app/config.gradle).
   ANDROID_BUILD_TOOLS: "36.1.0"
+  # Phải khớp package/unique_name của preset Android trong export_presets.cfg.
+  EXPECTED_PACKAGE: "com.kelalunglnt.denvongam"
   APK_NAME: "DenVongAm-debug.apk"
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -85,6 +89,22 @@ jobs:
           mv "$work"/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
           ls -l "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
 
+      - name: Kiểm tra phiên bản Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64"
+          test -x "$godot" || { echo "::error::Không tìm thấy Godot tại $godot"; exit 1; }
+          version="$("$godot" --headless --version)"
+          echo "Godot: $version"
+          case "$version" in
+            "${GODOT_TEMPLATE_DIR}".*) ;;
+            *) echo "::error::Phiên bản Godot ($version) không khớp thư mục mẫu xuất ${GODOT_TEMPLATE_DIR}"; exit 1 ;;
+          esac
+          test -s "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_debug.apk" \
+            || { echo "::error::Thiếu android_debug.apk trong mẫu xuất"; exit 1; }
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+
       - name: Nạp cache khóa ký debug
         id: keystore-cache
         uses: actions/cache@v6
@@ -110,33 +130,75 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
           } >> "$GITHUB_ENV"
 
-      - name: Nhập tài nguyên dự án
+      - name: Nhập tài nguyên dự án (lỗi là dừng build)
         shell: bash
-        run: |
-          set -uo pipefail
-          "$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . --import \
-            || echo "::warning::Bước import trả về mã lỗi, vẫn thử xuất; nếu xuất lỗi thì xem log bước này."
-
-      - name: Xuất APK debug
-        shell: bash
+        timeout-minutes: 15
         run: |
           set -euo pipefail
-          mkdir -p build
-          "$HOME/godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path . \
-            --export-debug "Android" "$GITHUB_WORKSPACE/build/${APK_NAME}"
-          test -s "build/${APK_NAME}" || { echo "::error::Không tạo được APK"; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
+          log="$GITHUB_WORKSPACE/build-logs/import.log"
+          # pipefail giữ mã thoát của Godot; tee vẫn in log ra màn hình.
+          "$GODOT_BIN" --headless --path . --import 2>&1 | tee "$log"
+          if grep -nE "SCRIPT ERROR:|Parse Error:" "$log"; then
+            echo "::error::Import phát hiện lỗi script, xem build-logs/import.log"
+            exit 1
+          fi
+
+      - name: Xuất APK debug (lỗi là dừng build)
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p build "$GITHUB_WORKSPACE/build-logs"
+          log="$GITHUB_WORKSPACE/build-logs/export.log"
+          "$GODOT_BIN" --headless --path . \
+            --export-debug "Android" "$GITHUB_WORKSPACE/build/${APK_NAME}" 2>&1 | tee "$log"
+          if grep -nE "SCRIPT ERROR:|Parse Error:" "$log"; then
+            echo "::error::Xuất APK phát hiện lỗi script, xem build-logs/export.log"
+            exit 1
+          fi
+          test -s "build/${APK_NAME}" || { echo "::error::Không tạo được ${APK_NAME}"; exit 1; }
           ls -l build
 
-      - name: Kiểm tra chữ ký APK
+      - name: Kiểm tra APK (zip, chữ ký debug, ID gói)
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --print-certs "build/${APK_NAME}"
+          apk="build/${APK_NAME}"
+          unzip -tq "$apk"
+          tools="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}"
+          certs="$("$tools/apksigner" verify --print-certs "$apk")"
+          echo "$certs"
+          grep -q "CN=Android Debug" <<< "$certs" \
+            || { echo "::error::APK không được ký bằng khóa debug mong đợi"; exit 1; }
+          badging="$("$tools/aapt2" dump badging "$apk")"
+          sed -n '1,3p' <<< "$badging"
+          grep -q "package: name='${EXPECTED_PACKAGE}'" <<< "$badging" \
+            || { echo "::error::ID gói không phải ${EXPECTED_PACKAGE}"; exit 1; }
+          size="$(stat -c %s "$apk")"
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          {
+            echo "### APK debug"
+            echo "- Tệp: ${APK_NAME}"
+            echo "- Dung lượng: ${size} byte"
+            echo "- SHA-256: ${sha}"
+            echo "- ID gói: ${EXPECTED_PACKAGE}"
+            echo "- Ký bằng khóa debug, không dùng để phát hành lên Google Play"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Tải APK lên
+      - name: Tải APK lên (không nén zip, tải về là file .apk luôn)
         uses: actions/upload-artifact@v7
         with:
-          name: DenVongAm-debug-apk
           path: build/${{ env.APK_NAME }}
+          archive: false
           if-no-files-found: error
           retention-days: 14
+
+      - name: Tải log Godot lên khi build lỗi
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: godot-build-logs
+          path: build-logs/
+          if-no-files-found: ignore
+          retention-days: 7

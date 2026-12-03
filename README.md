@@ -1,10 +1,12 @@
 # Đền Vọng Âm
 
-Bản chơi thử đi cảnh giải đố đưa người chơi qua Cầu đổ lúc hoàng hôn, các bệ đá di động trong Hồ chứa ngầm và cửa khóa ở Sảnh tượng. Quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở đường xuống Địa cung. Trong Địa cung, thắp ba đèn cổ để nâng hai cầu đá và mở lối ra. Điểm hồi sinh giữ các dấu đã thấy, đèn đã thắp và cầu đã nâng.
+Bản chơi thử đi cảnh giải đố đưa người chơi qua Cầu đổ lúc hoàng hôn, các bệ đá di động trong Hồ chứa ngầm và cửa khóa ở Sảnh tượng. Quan sát ba dấu khắc trên đường rồi nhập chúng theo thứ tự gặp từ trái sang phải để mở đường xuống Địa cung. Cửa chỉ mở bảng câu đố khi đã gặp đủ ba dấu khắc, và vị trí các nút đáp án được đảo mỗi lần mở bảng. Trong Địa cung, thắp ba đèn cổ để nâng hai cầu đá và mở lối ra. Điểm hồi sinh giữ các dấu đã thấy, đèn đã thắp và cầu đã nâng.
 
 Mở `project.godot` trong Godot **4.7** và nhấn **F5**. Trên điện thoại, xoay ngang màn hình.
 
 Để tạo APK cài thử trên Android, cài Android SDK và mẫu xuất tương ứng với phiên bản Godot, rồi chọn preset **Android** và xuất bản debug. App hỗ trợ ARM 32 bit và 64 bit. Nút Quay lại của Android tạm dừng, tiếp tục hoặc đóng bảng câu đố theo màn hình đang mở.
+
+Có thể tạo APK debug bằng GitHub Actions: vào tab **Actions**, chọn **Build Android APK** rồi **Run workflow** (workflow cũng tự chạy cho mỗi Pull Request vào `main`). Tệp `DenVongAm-debug.apk` nằm ở mục **Artifacts** của lượt chạy. APK chỉ ký bằng khóa debug được tạo trong lượt chạy, không dùng để phát hành lên Google Play và không có khóa nào được lưu trong repo.
 
 | Hành động | Bàn phím | Cảm ứng |
 | --- | --- | --- |
