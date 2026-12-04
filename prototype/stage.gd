@@ -165,11 +165,17 @@ func _try_interact() -> void:
 		return
 	if gate_open or not _is_near_door(GATE):
 		return
+	if clues_found.size() < MURALS.size():
+		interface.show_notice("Bạn mới gặp %d / %d dấu khắc. Hãy quay lại tìm đủ rồi mở cửa." % [clues_found.size(), MURALS.size()])
+		return
 	var solution: Array[String] = []
 	for mural in MURALS:
 		solution.append(mural["symbol"])
+	# Shuffle the buttons on every attempt so the answer cannot be guessed by position.
+	var choices: Array[String] = CHOICES.duplicate()
+	choices.shuffle()
 	_freeze_player()
-	interface.open_puzzle(solution, CHOICES)
+	interface.open_puzzle(solution, choices)
 
 
 func _freeze_player() -> void:
@@ -225,7 +231,10 @@ func _near_unlit_crypt_lantern() -> int:
 func _update_interaction_hint() -> void:
 	var hint := ""
 	if not gate_open and _is_near_door(GATE):
-		hint = "Mở cửa ký hiệu · E hoặc Tương tác"
+		if clues_found.size() < MURALS.size():
+			hint = "Cửa ký hiệu · cần đủ %d dấu khắc (đã gặp %d)" % [MURALS.size(), clues_found.size()]
+		else:
+			hint = "Mở cửa ký hiệu · E hoặc Tương tác"
 	elif _near_unlit_crypt_lantern() >= 0:
 		hint = "Thắp đèn cổ · E hoặc Tương tác"
 	elif not crypt_seal_open and _is_near_door(CRYPT_SEAL):
